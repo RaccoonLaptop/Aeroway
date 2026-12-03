@@ -1,12 +1,22 @@
-using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Aeroway.Services;
 
 public static class StrategyBatParser
 {
+    public const string Winws2Executable = "winws2.exe";
+    public const string WinwsExecutable = "winws.exe";
+
     private static readonly string[] ArgsWithValue = ["sni", "host", "altorder"];
+
+    public static string ResolveExecutable(string batText)
+    {
+        if (batText.Contains(Winws2Executable, StringComparison.OrdinalIgnoreCase))
+            return Winws2Executable;
+        if (batText.Contains(WinwsExecutable, StringComparison.OrdinalIgnoreCase))
+            return WinwsExecutable;
+        return Winws2Executable;
+    }
 
     public static string Parse(ZapretPaths paths, string batFileName)
     {
@@ -15,8 +25,12 @@ public static class StrategyBatParser
             return "";
 
         var gf = ServiceSettingsService.ReadGameFilter(paths.Utils);
+        var youtube = YoutubeWsSettings.Expand(
+            YoutubeWsSettings.ReadMode(paths.Utils),
+            Path.Combine(paths.Root, "lua"));
         var binPath = paths.Bin.TrimEnd('\\') + "\\";
         var listsPath = paths.Lists.TrimEnd('\\') + "\\";
+        var luaPath = Path.Combine(paths.Root, "lua").TrimEnd('\\') + "\\";
         var capture = false;
         var mergeArgs = 0;
         var result = new StringBuilder();
@@ -24,26 +38,24 @@ public static class StrategyBatParser
         foreach (var rawLine in File.ReadLines(batPath))
         {
             var line = rawLine.Replace('!', '\u0001');
-
-            if (line.Contains("%BIN%winws.exe", StringComparison.OrdinalIgnoreCase))
+            if (TryStripEnginePrefix(line, out var stripped))
             {
                 capture = true;
-                line = Regex.Replace(line, @".*[%""']?%BIN%winws\.exe[%""']?\s*", "", RegexOptions.IgnoreCase);
-            }
-            else if (line.Contains("winws.exe", StringComparison.OrdinalIgnoreCase))
-            {
-                capture = true;
-                line = Regex.Replace(line, @".*winws\.exe[%""']?\s*", "", RegexOptions.IgnoreCase);
+                line = stripped;
             }
             else if (!capture)
             {
                 continue;
             }
 
+            line = line
+                .Replace("%YoutubeWSOptions%", youtube.Options, StringComparison.OrdinalIgnoreCase)
+                .Replace("%YoutubeWSProfile%", youtube.Profile, StringComparison.OrdinalIgnoreCase);
+
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            foreach (var token in line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            foreach (var token in SplitArgs(line))
             {
                 if (token == "^")
                     continue;
@@ -53,11 +65,12 @@ public static class StrategyBatParser
                     mergeArgs = 0;
 
                 var a = arg
-                    .Replace("%GameFilterTCP%", gf.ResolvedTcp)
-                    .Replace("%GameFilterUDP%", gf.ResolvedUdp)
-                    .Replace("%GameFilter%", gf.ResolvedFilter)
-                    .Replace("%BIN%", binPath)
-                    .Replace("%LISTS%", listsPath);
+                    .Replace("%GameFilterTCP%", gf.ResolvedTcp, StringComparison.OrdinalIgnoreCase)
+                    .Replace("%GameFilterUDP%", gf.ResolvedUdp, StringComparison.OrdinalIgnoreCase)
+                    .Replace("%GameFilter%", gf.ResolvedFilter, StringComparison.OrdinalIgnoreCase)
+                    .Replace("%BIN%", binPath, StringComparison.OrdinalIgnoreCase)
+                    .Replace("%LISTS%", listsPath, StringComparison.OrdinalIgnoreCase)
+                    .Replace("%LUA%", luaPath, StringComparison.OrdinalIgnoreCase);
 
                 if (a.Length >= 2 && a.StartsWith('"') && a.EndsWith('"'))
                 {
@@ -97,5 +110,52 @@ public static class StrategyBatParser
         }
 
         return result.ToString().Replace('\u0001', '!').Trim();
+    }
+
+    private static bool TryStripEnginePrefix(string line, out string stripped)
+    {
+        stripped = line;
+        foreach (var exe in new[] { Winws2Executable, WinwsExecutable })
+        {
+            var index = line.IndexOf(exe, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                continue;
+
+            stripped = line[(index + exe.Length)..].TrimStart(' ', '"', '\'');
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> SplitArgs(string line)
+    {
+        var current = new StringBuilder();
+        var inQuotes = false;
+        foreach (var ch in line)
+        {
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+                current.Append(ch);
+                continue;
+            }
+
+            if (!inQuotes && char.IsWhiteSpace(ch))
+            {
+                if (current.Length > 0)
+                {
+                    yield return current.ToString();
+                    current.Clear();
+                }
+
+                continue;
+            }
+
+            current.Append(ch);
+        }
+
+        if (current.Length > 0)
+            yield return current.ToString();
     }
 }

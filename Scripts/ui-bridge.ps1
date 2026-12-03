@@ -19,6 +19,7 @@ if (-not $Root) {
 
 $BinPath = Join-Path $Root "bin\"
 $ListsPath = Join-Path $Root "lists\"
+$LuaPath = Join-Path $Root "lua\"
 
 function Write-Color($Text, $Color = "White") {
     Write-Output "{COLOR:$Color}$Text"
@@ -85,9 +86,74 @@ function Get-GameFilterVars {
     }
 }
 
+function Get-YoutubeWsExpansion {
+    $mode = "ws-disorder"
+    $flag = Join-Path $Root "utils\youtube_ws.enabled"
+    if (Test-Path -LiteralPath $flag) {
+        foreach ($raw in Get-Content -LiteralPath $flag) {
+            if ($raw -match '^\s*mode\s*=\s*([A-Za-z0-9-]+)\s*$') {
+                $candidate = $Matches[1].ToLower()
+                if ($candidate -in @("disabled", "ws-fake", "ws-disorder", "ws-disorder2")) {
+                    $mode = $candidate
+                }
+            }
+        }
+    }
+
+    if ($mode -eq "disabled") {
+        return @{ Options = ""; Profile = "" }
+    }
+
+    $luaDir = $LuaPath.TrimEnd('\')
+    $compensate = '"' + (Join-Path $luaDir "wssize-compensate.lua") + '"'
+    $retry = '"' + (Join-Path $luaDir "wssize-retry.lua") + '"'
+    $actions = switch ($mode) {
+        "ws-fake" { "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero" }
+        "ws-disorder2" { "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero" }
+        default { "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero" }
+    }
+    $options = "--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@$compensate --lua-init=@$retry"
+    if ($mode -eq "ws-fake") { $options += " --blob=gz:0x00000000" }
+    $profile = "--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello $actions --new"
+    return @{ Options = $options; Profile = $profile }
+}
+
+function Split-QuotedArgs {
+    param([string]$Line)
+    $tokens = New-Object System.Collections.Generic.List[string]
+    $current = New-Object System.Text.StringBuilder
+    $inQuotes = $false
+    foreach ($ch in $Line.ToCharArray()) {
+        if ($ch -eq '"') {
+            $inQuotes = -not $inQuotes
+            [void]$current.Append($ch)
+            continue
+        }
+        if (-not $inQuotes -and [char]::IsWhiteSpace($ch)) {
+            if ($current.Length -gt 0) {
+                $tokens.Add($current.ToString())
+                $current.Clear() | Out-Null
+            }
+            continue
+        }
+        [void]$current.Append($ch)
+    }
+    if ($current.Length -gt 0) { $tokens.Add($current.ToString()) }
+    return $tokens
+}
+
+function Get-StrategyEngine {
+    param([string]$BatFile)
+    $text = Get-Content -LiteralPath $BatFile -Raw
+    if ($text -match 'winws2\.exe') { return "winws2.exe" }
+    if ($text -match 'winws\.exe') { return "winws.exe" }
+    return "winws2.exe"
+}
+
 function Parse-StrategyArgs {
     param([string]$BatFile)
     $gf = Get-GameFilterVars
+    $youtube = Get-YoutubeWsExpansion
     $argsWithValue = @("sni", "host", "altorder")
     $lines = Get-Content -LiteralPath $BatFile
     $capture = $false
@@ -97,31 +163,33 @@ function Parse-StrategyArgs {
 
     foreach ($rawLine in $lines) {
         $line = $rawLine -replace '!', 'EXCL_MARK'
+        $stripped = $false
+        foreach ($exe in @("winws2.exe", "winws.exe")) {
+            $idx = $line.ToLower().IndexOf($exe)
+            if ($idx -ge 0) {
+                $capture = $true
+                $line = $line.Substring($idx + $exe.Length).TrimStart(' ', '"', "'")
+                $stripped = $true
+                break
+            }
+        }
+        if (-not $stripped -and -not $capture) { continue }
 
-        if ($line -match [regex]::Escape('%BIN%winws.exe')) {
-            $capture = $true
-            $line = $line -replace '.*["'']?%BIN%winws\.exe["'']?\s*', ''
-        }
-        elseif ($line -match 'winws\.exe') {
-            $capture = $true
-            $line = $line -replace '.*winws\.exe["'']?\s*', ''
-        }
-        elseif (-not $capture) {
-            continue
-        }
-
+        $line = $line.Replace('%YoutubeWSOptions%', [string]$youtube.Options).Replace('%YoutubeWSProfile%', [string]$youtube.Profile)
+        $line = $line.Replace('%YoutubeWSOptions%'.ToLower(), [string]$youtube.Options)
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
-        $tokens = $line -split '\s+' | Where-Object { $_ -and $_ -ne '^' }
-        foreach ($arg in $tokens) {
+        foreach ($arg in (Split-QuotedArgs $line)) {
+            if ($arg -eq '^') { continue }
             if ($arg.StartsWith("--") -and $mergeargs -ne 0) { $mergeargs = 0 }
 
             $a = $arg
-            $a = $a -replace '%GameFilterTCP%', $gf.GameFilterTCP
-            $a = $a -replace '%GameFilterUDP%', $gf.GameFilterUDP
-            $a = $a -replace '%GameFilter%', $gf.GameFilter
-            $a = $a -replace '%BIN%', $BinPath
-            $a = $a -replace '%LISTS%', $ListsPath
+            $a = $a.Replace('%GameFilterTCP%', [string]$gf.GameFilterTCP)
+            $a = $a.Replace('%GameFilterUDP%', [string]$gf.GameFilterUDP)
+            $a = $a.Replace('%GameFilter%', [string]$gf.GameFilter)
+            $a = $a.Replace('%BIN%', $BinPath)
+            $a = $a.Replace('%LISTS%', $ListsPath)
+            $a = $a.Replace('%LUA%', $LuaPath)
 
             if ($a.StartsWith($quote) -and $a.EndsWith($quote) -and $a.Length -ge 2) {
                 $a = $a.Substring(1, $a.Length - 2)
@@ -149,9 +217,9 @@ function Parse-StrategyArgs {
 function Stop-WinwsAndWinDivert {
     param([switch]$DeleteWinDivert)
 
-    Get-Process winws -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name winws, winws2 -ErrorAction SilentlyContinue | Stop-Process -Force
     $stopDeadline = (Get-Date).AddSeconds(5)
-    while ((Get-Process winws -ErrorAction SilentlyContinue) -and (Get-Date) -lt $stopDeadline) {
+    while ((Get-Process -Name winws, winws2 -ErrorAction SilentlyContinue) -and (Get-Date) -lt $stopDeadline) {
         Start-Sleep -Milliseconds 200
     }
 
@@ -201,9 +269,11 @@ switch ($Action) {
         elseif ($stockSys) { Write-Color "WinDivert64.sys present" Green }
         else { Write-Color "WinDivert64.sys NOT found!" Red }
 
+        $winws2 = Get-Process winws2 -ErrorAction SilentlyContinue
         $winws = Get-Process winws -ErrorAction SilentlyContinue
-        if ($winws) { Write-Color "Bypass (winws.exe) is RUNNING" Green }
-        else { Write-Color "Bypass (winws.exe) is NOT running" Red }
+        if ($winws2) { Write-Color "Bypass (winws2.exe) is RUNNING" Green }
+        elseif ($winws) { Write-Color "Bypass (winws.exe) is RUNNING" Green }
+        else { Write-Color "Bypass (winws2.exe) is NOT running" Red }
     }
 
     "InstallService" {
@@ -212,21 +282,23 @@ switch ($Action) {
         if (-not (Test-Path $bat)) { Write-Color "File not found: $bat" Red; exit 1 }
 
         Push-Location $Root
-        foreach ($prep in @("status_zapret", "load_user_lists", "load_game_filter")) {
+        foreach ($prep in @("status_zapret", "load_user_lists", "load_game_filter", "load_youtube_ws")) {
             Start-Process -FilePath "cmd.exe" -ArgumentList "/c call service.bat $prep" `
                 -WorkingDirectory $Root -WindowStyle Hidden -Wait | Out-Null
         }
         Pop-Location
 
+        $engine = Get-StrategyEngine -BatFile $bat
         $parsed = Parse-StrategyArgs -BatFile $bat
         if (-not $parsed) { Write-Color "Could not parse winws arguments from $Extra" Red; exit 1 }
+        if ($engine -eq "winws2.exe") { $parsed = "--chdir $parsed" }
 
         netsh interface tcp set global timestamps=enabled | Out-Null
         sc.exe stop zapret 2>$null | Out-Null
         sc.exe delete zapret 2>$null | Out-Null
 
-        $binPath = Join-Path $BinPath "winws.exe"
-        if (-not (Test-Path $binPath)) { Write-Color "winws.exe not found: $binPath" Red; exit 1 }
+        $binPath = Join-Path $BinPath $engine
+        if (-not (Test-Path $binPath)) { Write-Color "$engine not found: $binPath" Red; exit 1 }
 
         $create = sc.exe create zapret binPath= "`"$binPath`" $parsed" DisplayName= "zapret" start= auto 2>&1
         if ($LASTEXITCODE -ne 0) {
@@ -389,11 +461,13 @@ switch ($Action) {
             }
         }
 
-        $winwsRunning = [bool](Get-Process winws -ErrorAction SilentlyContinue)
+        $winws2Running = [bool](Get-Process winws2 -ErrorAction SilentlyContinue)
+        $legacyWinwsRunning = [bool](Get-Process winws -ErrorAction SilentlyContinue)
+        $winwsRunning = $winws2Running -or $legacyWinwsRunning
         $windivert = Get-Service WinDivert -ErrorAction SilentlyContinue
         $windivertActive = $windivert -and ($windivert.Status -in @('Running', 'StopPending'))
         if (-not $winwsRunning -and $windivertActive) {
-            Write-Color "[?] winws.exe is not running but WinDivert service is active. Attempting to delete WinDivert..." Yellow
+            Write-Color "[?] winws2.exe is not running but WinDivert service is active. Attempting to delete WinDivert..." Yellow
             sc.exe stop WinDivert 2>$null | Out-Null
             sc.exe delete WinDivert 2>$null | Out-Null
             $windivertAfter = Get-Service WinDivert -ErrorAction SilentlyContinue
@@ -421,7 +495,7 @@ switch ($Action) {
         $monkey = Get-Service Monkey -ErrorAction SilentlyContinue
         $monkeyActive = $monkey -and ($monkey.Status -in @('Running', 'StopPending'))
         if (-not $winwsRunning -and $monkeyActive) {
-            Write-Color "[?] winws.exe is not running but Monkey service is active. Attempting to delete Monkey..." Yellow
+            Write-Color "[?] winws2.exe is not running but Monkey service is active. Attempting to delete Monkey..." Yellow
             sc.exe stop Monkey 2>$null | Out-Null
             sc.exe delete Monkey 2>$null | Out-Null
             if (Get-Service Monkey -ErrorAction SilentlyContinue) {
@@ -451,8 +525,9 @@ switch ($Action) {
             Write-Color "[OK] No conflicting bypass services" Green
         }
 
-        if ($winwsRunning) { Write-Color "[OK] Bypass (winws.exe) is RUNNING" Green }
-        else { Write-Color "[?] Bypass (winws.exe) is NOT running" Yellow }
+        if ($winws2Running) { Write-Color "[OK] Bypass (winws2.exe) is RUNNING" Green }
+        elseif ($legacyWinwsRunning) { Write-Color "[OK] Bypass (winws.exe) is RUNNING" Green }
+        else { Write-Color "[?] Bypass (winws2.exe) is NOT running" Yellow }
 
         Write-Color "Diagnostics complete" Cyan
     }
@@ -526,9 +601,9 @@ switch ($Action) {
 
         Push-Location $Root
         $prepSteps = if ($quick) {
-            @("load_game_filter", "load_user_lists")
+            @("load_game_filter", "load_youtube_ws", "load_user_lists")
         } else {
-            @("status_zapret", "check_updates", "load_game_filter", "load_user_lists")
+            @("status_zapret", "check_updates", "load_game_filter", "load_youtube_ws", "load_user_lists")
         }
         foreach ($prep in $prepSteps) {
             Start-Process -FilePath "cmd.exe" -ArgumentList "/c call service.bat $prep" `
@@ -536,11 +611,13 @@ switch ($Action) {
         }
         Pop-Location
 
+        $engine = Get-StrategyEngine -BatFile $bat
         $parsed = Parse-StrategyArgs -BatFile $bat
         if (-not $parsed) { Write-Color "Could not parse winws arguments from $batName" Red; exit 1 }
 
-        $winwsPath = Join-Path $BinPath "winws.exe"
-        if (-not (Test-Path $winwsPath)) { Write-Color "winws.exe not found" Red; exit 1 }
+        $winwsPath = Join-Path $BinPath $engine
+        if (-not (Test-Path $winwsPath)) { Write-Color "$engine not found" Red; exit 1 }
+        $processName = [System.IO.Path]::GetFileNameWithoutExtension($engine)
 
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $winwsPath
@@ -550,22 +627,22 @@ switch ($Action) {
         $psi.CreateNoWindow = $true
         $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
         $proc = [System.Diagnostics.Process]::Start($psi)
-        if (-not $proc) { Write-Color "Failed to start winws.exe" Red; exit 1 }
+        if (-not $proc) { Write-Color "Failed to start $engine" Red; exit 1 }
 
         $initialWait = if ($quick) { 300 } else { 900 }
         $stableSeconds = if ($quick) { 1 } else { 3 }
         Start-Sleep -Milliseconds $initialWait
-        $running = Get-Process winws -ErrorAction SilentlyContinue
+        $running = Get-Process -Name $processName -ErrorAction SilentlyContinue
         if (-not $running) {
-            Write-Color "winws.exe завершился сразу. Запустите Aeroway от имени администратора." Red
+            Write-Color "$engine завершился сразу. Запустите Aeroway от имени администратора." Red
             exit 1
         }
 
         $stableDeadline = (Get-Date).AddSeconds($stableSeconds)
         while ((Get-Date) -lt $stableDeadline) {
             Start-Sleep -Milliseconds 200
-            if (-not (Get-Process winws -ErrorAction SilentlyContinue)) {
-                Write-Color "winws.exe завершился сразу. Запустите Aeroway от имени администратора." Red
+            if (-not (Get-Process -Name $processName -ErrorAction SilentlyContinue)) {
+                Write-Color "$engine завершился сразу. Запустите Aeroway от имени администратора." Red
                 exit 1
             }
         }

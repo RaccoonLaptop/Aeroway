@@ -17,11 +17,11 @@ public sealed class StrategyService
         _runner = runner;
     }
 
-    public bool IsRunning() => Process.GetProcessesByName("winws").Length > 0;
+    public bool IsRunning() => BypassProcess.IsRunning();
 
     public string? GetRunningStrategyTitle()
     {
-        foreach (var p in Process.GetProcessesByName("winws"))
+        foreach (var p in BypassProcess.Enumerate())
         {
             try
             {
@@ -65,7 +65,7 @@ public sealed class StrategyService
 
     public async Task StopStrategyAsync(CancellationToken ct = default)
     {
-        foreach (var p in Process.GetProcessesByName("winws"))
+        foreach (var p in BypassProcess.Enumerate())
         {
             try { p.Kill(true); } catch { /* ignore */ }
         }
@@ -73,7 +73,7 @@ public sealed class StrategyService
         for (var i = 0; i < 20; i++)
         {
             ct.ThrowIfCancellationRequested();
-            if (Process.GetProcessesByName("winws").Length == 0)
+            if (!BypassProcess.IsRunning())
                 break;
             await Task.Delay(100, ct);
         }
@@ -97,7 +97,11 @@ public sealed class StrategyService
         if (missing.Count > 0)
             throw new FileNotFoundException(Loc.F("strategy.files_missing", string.Join(", ", missing)));
 
-        var winwsPath = Path.Combine(_paths.Bin, "winws.exe");
+        var exe = StrategyBatParser.ResolveExecutable(File.ReadAllText(Path.Combine(_paths.Root, batFileName)));
+        var winwsPath = Path.Combine(_paths.Bin, exe);
+        if (!File.Exists(winwsPath))
+            throw new FileNotFoundException(Loc.F("strategy.files_missing", exe));
+
         var psi = new ProcessStartInfo
         {
             FileName = winwsPath,

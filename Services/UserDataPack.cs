@@ -31,6 +31,10 @@ public static class UserDataPack
         var gameFilter = Path.Combine(zapretRoot, "utils", "game_filter.enabled");
         if (File.Exists(gameFilter))
             zip.CreateEntryFromFile(gameFilter, "utils/game_filter.enabled");
+
+        var youtubeWs = Path.Combine(zapretRoot, "utils", YoutubeWsSettings.FileName);
+        if (File.Exists(youtubeWs))
+            zip.CreateEntryFromFile(youtubeWs, "utils/" + YoutubeWsSettings.FileName);
     }
 
     public static int Import(string zapretRoot, string zipPath)
@@ -76,6 +80,12 @@ public static class UserDataPack
         if (full.Equals("utils/game_filter.enabled", StringComparison.OrdinalIgnoreCase))
         {
             dest = Path.Combine(zapretRoot, "utils", "game_filter.enabled");
+            return true;
+        }
+
+        if (full.Equals("utils/" + YoutubeWsSettings.FileName, StringComparison.OrdinalIgnoreCase))
+        {
+            dest = Path.Combine(zapretRoot, "utils", YoutubeWsSettings.FileName);
             return true;
         }
 

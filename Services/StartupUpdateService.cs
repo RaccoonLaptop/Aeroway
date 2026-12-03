@@ -202,6 +202,8 @@ internal sealed class FlowsealUserDataBackup : IDisposable
             Path.Combine(tempDir, "utils"), "game_filter.enabled");
         CopyUtilsFileIfExists(Path.Combine(zapretRoot, "utils", "check_updates.enabled"),
             Path.Combine(tempDir, "utils"), "check_updates.enabled");
+        CopyUtilsFileIfExists(Path.Combine(zapretRoot, "utils", YoutubeWsSettings.FileName),
+            Path.Combine(tempDir, "utils"), YoutubeWsSettings.FileName);
         backup.CopyCustomBats(zapretRoot);
 
         return backup;
@@ -276,6 +278,7 @@ internal sealed class FlowsealUserDataBackup : IDisposable
 
         RestoreUtilsFile(zapretRoot, "game_filter.enabled");
         RestoreUtilsFile(zapretRoot, "check_updates.enabled");
+        RestoreUtilsFile(zapretRoot, YoutubeWsSettings.FileName);
         RestoreCustomStrategies(zapretRoot);
     }
 

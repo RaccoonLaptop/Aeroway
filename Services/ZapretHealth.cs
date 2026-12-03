@@ -9,8 +9,10 @@ public static class ZapretHealth
     public static IReadOnlyList<string> MissingFiles(ZapretPaths paths)
     {
         var missing = new List<string>();
-        if (!File.Exists(Path.Combine(paths.Bin, "winws.exe")))
-            missing.Add("winws.exe");
+        var hasEngine = File.Exists(Path.Combine(paths.Bin, StrategyBatParser.Winws2Executable))
+                        || File.Exists(Path.Combine(paths.Bin, StrategyBatParser.WinwsExecutable));
+        if (!hasEngine)
+            missing.Add(StrategyBatParser.Winws2Executable);
         if (!File.Exists(Path.Combine(paths.Bin, WinDivertHideService.DllFileName)))
             missing.Add(WinDivertHideService.DllFileName);
         var stockDriver = File.Exists(Path.Combine(paths.Bin, WinDivertHideService.StockDriverFileName));
@@ -23,7 +25,7 @@ public static class ZapretHealth
     public static IReadOnlyList<string> MissingReferencedFiles(string args)
     {
         var missing = new List<string>();
-        foreach (Match match in Regex.Matches(args, @"""(?<path>[^""]+\.(?:bin|txt))""|(?<path>[^\s""]+\.(?:bin|txt))"))
+        foreach (Match match in Regex.Matches(args, @"""(?<path>[^""]+\.(?:bin|txt|lua))""|(?<path>[^\s""]+\.(?:bin|txt|lua))"))
         {
             var path = match.Groups["path"].Value;
             if (File.Exists(path))

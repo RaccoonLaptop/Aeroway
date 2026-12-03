@@ -1,7 +1,7 @@
 # Stop Zapret / WinDivert before uninstall (requires administrator)
 $ErrorActionPreference = 'SilentlyContinue'
 
-Get-Process -Name 'winws' -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name 'winws', 'winws2' -ErrorAction SilentlyContinue | Stop-Process -Force
 
 $zapret = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 if ($zapret) {

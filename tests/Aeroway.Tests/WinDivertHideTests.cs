@@ -8,7 +8,7 @@ namespace Aeroway.Tests;
 
 public class WinDivertHideTests
 {
-    private const string StockDllSha256 = "c1e060ee19444a259b2162f8af0f3fe8c4428a1c6f694dce20de194ac8d7d9a2";
+    private const string StockDllSha256 = "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0";
     private const string StockSysSha256 = "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2";
     private const string HideDllSha256 = "944368b7a6eb0a97701e152a9171267db66377cc31bde415ab5da22c7a09cc43";
 

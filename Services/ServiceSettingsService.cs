@@ -232,6 +232,10 @@ public sealed class ServiceSettingsService
         }
     }
 
+    public string GetYoutubeWsMode() => YoutubeWsSettings.ReadMode(_paths.Utils);
+
+    public void SetYoutubeWsMode(string mode) => YoutubeWsSettings.WriteMode(_paths.Utils, mode);
+
     public bool IsAutoUpdateEnabled() =>
         File.Exists(Path.Combine(_paths.Utils, "check_updates.enabled"));
 

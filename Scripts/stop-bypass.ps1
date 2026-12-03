@@ -5,9 +5,9 @@ function Stop-BypassForUpdate {
 
     & $LogAction "Stopping bypass (winws / WinDivert)..."
 
-    Get-Process -Name 'winws' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name 'winws', 'winws2' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     $deadline = (Get-Date).AddSeconds(8)
-    while ((Get-Process -Name 'winws' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+    while ((Get-Process -Name 'winws', 'winws2' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 200
     }
 

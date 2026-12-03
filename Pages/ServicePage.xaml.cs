@@ -43,6 +43,11 @@ public partial class ServicePage : UserControl
     private Button _ipsetLoadedBtn = null!;
     private Button _ipsetNoneBtn = null!;
     private Button _ipsetAnyBtn = null!;
+    private TextBlock _youtubeWsStatus = null!;
+    private Button _youtubeDisabledBtn = null!;
+    private Button _youtubeFakeBtn = null!;
+    private Button _youtubeDisorderBtn = null!;
+    private Button _youtubeDisorder2Btn = null!;
     private TextBlock _componentStatus = null!;
     private ToggleButton _hideToggle = null!;
     private TextBlock _hideMismatch = null!;
@@ -138,6 +143,27 @@ public partial class ServicePage : UserControl
         ipsetBtns.Children.Add(_ipsetNoneBtn);
         ipsetBtns.Children.Add(_ipsetAnyBtn);
         setStack.Children.Add(ipsetBtns);
+
+        _youtubeWsStatus = StatusLine(Loc.T("service.youtube_ws"));
+        setStack.Children.Add(_youtubeWsStatus);
+        setStack.Children.Add(new TextBlock
+        {
+            Text = Loc.T("service.youtube_ws_hint"),
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.FindResource("TextMutedBrush"),
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+        var youtubeBtns = new WrapPanel { Margin = new Thickness(0, 4, 0, 12) };
+        _youtubeDisabledBtn = SettingsBtn(Loc.T("service.youtube_ws_disabled"), () => SetYoutubeWsMode("disabled"));
+        _youtubeFakeBtn = SettingsBtn(Loc.T("service.youtube_ws_fake"), () => SetYoutubeWsMode("ws-fake"));
+        _youtubeDisorderBtn = SettingsBtn(Loc.T("service.youtube_ws_disorder"), () => SetYoutubeWsMode("ws-disorder"));
+        _youtubeDisorder2Btn = SettingsBtn(Loc.T("service.youtube_ws_disorder2"), () => SetYoutubeWsMode("ws-disorder2"));
+        youtubeBtns.Children.Add(_youtubeDisabledBtn);
+        youtubeBtns.Children.Add(_youtubeFakeBtn);
+        youtubeBtns.Children.Add(_youtubeDisorderBtn);
+        youtubeBtns.Children.Add(_youtubeDisorder2Btn);
+        setStack.Children.Add(youtubeBtns);
 
         var dataBtns = new WrapPanel { Margin = new Thickness(0, 0, 0, 0) };
         dataBtns.Children.Add(ActionBtn(Loc.T("service.update_ipset"), async () => await UpdateIpsetWithDialog()));
@@ -1115,6 +1141,20 @@ public partial class ServicePage : UserControl
         }
     }
 
+    private void SetYoutubeWsMode(string mode)
+    {
+        try
+        {
+            _settingsSvc.SetYoutubeWsMode(mode);
+            RefreshStatuses();
+            ConsoleLog.Instance.Write(Loc.F("service.youtube_ws_set", mode));
+        }
+        catch (Exception ex)
+        {
+            UiHelpers.ShowError(ex.Message);
+        }
+    }
+
     private void SetIpsetMode(string mode)
     {
         try
@@ -1152,6 +1192,13 @@ public partial class ServicePage : UserControl
         ApplyActiveStyle(_ipsetLoadedBtn, ipsetMode == "loaded");
         ApplyActiveStyle(_ipsetNoneBtn, ipsetMode == "none");
         ApplyActiveStyle(_ipsetAnyBtn, ipsetMode == "any");
+
+        var youtubeMode = _settingsSvc.GetYoutubeWsMode();
+        SetStatusText(_youtubeWsStatus, "YouTube WS", youtubeMode);
+        ApplyActiveStyle(_youtubeDisabledBtn, youtubeMode == "disabled");
+        ApplyActiveStyle(_youtubeFakeBtn, youtubeMode == "ws-fake");
+        ApplyActiveStyle(_youtubeDisorderBtn, youtubeMode == "ws-disorder");
+        ApplyActiveStyle(_youtubeDisorder2Btn, youtubeMode == "ws-disorder2");
 
         var sets = WinDivertHideService.ResolveSetsDirectory(_paths.Root);
         var hideMismatch = WinDivertHideService.NeedsApply(_paths.Bin, sets, _settings.HideWinDivert);

@@ -42,6 +42,7 @@ internal static class DiagnosticOutputLocalizer
         ["[OK] WinDivert driver present"] = "diag.windivert_ok",
         ["[OK] WinDivert hide driver present (Monkey64.sys)"] = "diag.windivert_hide_ok",
         ["[?] winws.exe is not running but Monkey service is active. Attempting to delete Monkey..."] = "diag.monkey_orphan",
+        ["[?] winws2.exe is not running but Monkey service is active. Attempting to delete Monkey..."] = "diag.monkey_orphan_winws2",
         ["[X] Failed to delete Monkey. Check manually if any other bypass is using it."] = "diag.monkey_delete_fail",
         ["[OK] Monkey successfully removed"] = "diag.monkey_removed",
         ["[?] Make sure that all VPNs are disabled"] = "diag.vpn_hint",
@@ -51,6 +52,7 @@ internal static class DiagnosticOutputLocalizer
         ["[?] If you use Windows 11 you can configure encrypted DNS in the Settings to hide this warning"] = "diag.dns_hint2",
         ["[?] Your hosts file contains entries for youtube.com or youtu.be. This may cause problems with YouTube access"] = "diag.hosts_youtube",
         ["[?] winws.exe is not running but WinDivert service is active. Attempting to delete WinDivert..."] = "diag.windivert_orphan",
+        ["[?] winws2.exe is not running but WinDivert service is active. Attempting to delete WinDivert..."] = "diag.windivert_orphan_winws2",
         ["[X] Failed to delete WinDivert. Checking for conflicting services..."] = "diag.windivert_delete_fail",
         ["[?] Found conflicting service: GoodbyeDPI. Stopping and removing..."] = "diag.goodbyedpi_remove",
         ["[OK] WinDivert successfully deleted after removing conflicting services"] = "diag.windivert_deleted_after_conflict",
@@ -60,6 +62,8 @@ internal static class DiagnosticOutputLocalizer
         ["[OK] No conflicting bypass services"] = "diag.conflicts_ok",
         ["[OK] Bypass (winws.exe) is RUNNING"] = "diag.winws_running",
         ["[?] Bypass (winws.exe) is NOT running"] = "diag.winws_stopped",
+        ["[OK] Bypass (winws2.exe) is RUNNING"] = "diag.winws2_running",
+        ["[?] Bypass (winws2.exe) is NOT running"] = "diag.winws2_stopped",
         ["Diagnostics complete"] = "diag.complete",
     };
 

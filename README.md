@@ -19,7 +19,7 @@
   <a href="https://raccoonlaptop.github.io/Aeroway/"><img alt="Документация" src="https://img.shields.io/badge/%D0%94%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F-12151c?style=for-the-badge&logo=readthedocs&logoColor=e0b240"></a>
 </p>
 
-Удобная оболочка для конфигов [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) и движка [zapret](https://github.com/bol-van/zapret) (`winws`). Не нужно разбираться в командной строке: выбрали стратегию и нажали **Запустить**.
+Удобная оболочка для конфигов [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) и движка [zapret2](https://github.com/bol-van/zapret2) (`winws2`). Не нужно разбираться в командной строке: выбрали стратегию и нажали **Запустить**.
 
 Уже установленная Aeroway обновляется сама.
 
@@ -61,7 +61,7 @@
 
 ## Что это
 
-Aeroway запускает готовые стратегии Flowseal поверх обычного zapret (`winws`). Это не zapret2 и не `winws2`: конфиги от нового движка сюда не подходят.
+Aeroway запускает готовые стратегии Flowseal 2.0 поверх zapret2 (`winws2`). Авторская стратегия `Niko_ALT11` по-прежнему запускает прежний `winws.exe`: её файл не переписывался под новый синтаксис.
 
 Интерфейс на русском и английском. Программа открывается от имени администратора: Windows спрашивает разрешение один раз при запуске, а не при каждом включении обхода.
 
@@ -85,7 +85,7 @@ Aeroway запускает готовые стратегии Flowseal повер
 
 1. Скачайте и установите [Aeroway-Setup.exe](https://github.com/RaccoonLaptop/Aeroway/releases/latest).
 2. При первом запуске дождитесь загрузки компонентов Flowseal.
-3. Добавьте папку `%LOCALAPPDATA%\Aeroway` в исключения антивируса и разрешите `Aeroway.exe` и `winws.exe` в брандмауэре. По шагам — в [руководстве](https://raccoonlaptop.github.io/Aeroway/).
+3. Добавьте папку `%LOCALAPPDATA%\Aeroway` в исключения антивируса и разрешите `Aeroway.exe`, `winws2.exe` и `winws.exe` в брандмауэре. По шагам — в [руководстве](https://raccoonlaptop.github.io/Aeroway/).
 4. При запуске программы согласитесь с запросом Windows. Затем на главной выберите стратегию и нажмите **Запустить**.
 
 Зелёная иконка в трее — обход работает. Синяя — остановлен. Правый клик: статус, запуск, остановка, открыть окно, выход.
@@ -99,7 +99,7 @@ Aeroway запускает готовые стратегии Flowseal повер
 | **Главная** | Выбор стратегии, кнопка запуска, автозапуск, статус |
 | **Стратегии** | Редактор `.bat`, списки, свои конфиги |
 | **Сервис** | Game Filter, IPSet, скрытие WinDivert, язык, обновления Flowseal и программы |
-| **Диагностика** | Проверка `winws.exe` и WinDivert, журнал |
+| **Диагностика** | Проверка `winws2.exe` и WinDivert, журнал |
 | **Тест стратегий** | Прогон пресетов и выбор лучшего на главную |
 
 Снизу меню — кнопки Telegram, GitHub и Донат. Справа внизу — переключатель анимации фона.
@@ -108,7 +108,9 @@ Aeroway запускает готовые стратегии Flowseal повер
 
 ### Античит и WinDivert
 
-В «Сервисе» есть тумблер **«Скрыть WinDivert от античита»**. Он выключен, пока его не включат. Включение останавливает обход, удаляет службы `WinDivert` и `WinDivert14` и кладёт рядом с `winws.exe` файлы из официального пакета bol-van: пропатченный `WinDivert.dll` и `Monkey64.sys`. Следующий запуск поднимает службу `Monkey`. Выключение останавливает обход, удаляет службу `Monkey` и возвращает обычные `WinDivert.dll` и `WinDivert64.sys`.
+В «Сервисе» есть тумблер **«Скрыть WinDivert от античита»**. Он выключен, пока его не включат. Включение останавливает обход, удаляет службы `WinDivert` и `WinDivert14` и кладёт рядом с `winws2.exe` файлы из официального пакета bol-van: пропатченный `WinDivert.dll` и `Monkey64.sys`. Следующий запуск поднимает службу `Monkey`. Выключение останавливает обход, удаляет службу `Monkey` и возвращает обычные `WinDivert.dll` и `WinDivert64.sys`.
+
+Там же переключается **YouTube WS** — отдельный профиль загрузки видео. По умолчанию включён режим `ws-disorder`.
 
 Так рекомендует [Flowseal](https://github.com/Flowseal/zapret-discord-youtube/blob/main/README.md) (раздел «Античит ругается на WinDivert»): [bol-van/zapret-win-bundle, windivert-hide](https://github.com/bol-van/zapret-win-bundle/tree/master/windivert-hide).
 
@@ -128,7 +130,7 @@ Aeroway запускает готовые стратегии Flowseal повер
 
 ## Благодарности
 
-- [bol-van/zapret](https://github.com/bol-van/zapret) — движок обхода DPI (`winws`).
+- [bol-van/zapret2](https://github.com/bol-van/zapret2) — движок обхода DPI (`winws2`). `Niko_ALT11` использует прежний `winws` из zapret.
 - [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) — стратегии и списки.
 
 ## Лицензия

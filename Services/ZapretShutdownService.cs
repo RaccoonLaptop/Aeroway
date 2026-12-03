@@ -50,7 +50,7 @@ public static class ZapretShutdownService
 
     public static bool IsWinDivertOrWinwsActive()
     {
-        if (Process.GetProcessesByName("winws").Length > 0)
+        if (BypassProcess.IsRunning())
             return true;
 
         foreach (var name in ServiceNames)
@@ -72,14 +72,14 @@ public static class ZapretShutdownService
 
     private static void KillWinws()
     {
-        foreach (var proc in Process.GetProcessesByName("winws"))
+        foreach (var proc in BypassProcess.Enumerate())
         {
             try { proc.Kill(true); } catch { /* ignore */ }
         }
 
         for (var i = 0; i < 20; i++)
         {
-            if (Process.GetProcessesByName("winws").Length == 0)
+            if (!BypassProcess.IsRunning())
                 break;
             Thread.Sleep(100);
         }

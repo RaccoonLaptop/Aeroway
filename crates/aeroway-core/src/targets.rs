@@ -22,13 +22,19 @@ pub fn default_targets() -> Vec<TestTarget> {
         https("Discord", "DiscordMain", "https://discord.com"),
         https("Discord", "DiscordGateway", "https://gateway.discord.gg"),
         https("Discord", "DiscordCDN", "https://cdn.discordapp.com"),
+        https("Discord", "DiscordUpdates", "https://updates.discord.com"),
         https("YouTube", "YouTubeWeb", "https://www.youtube.com"),
+        https("YouTube", "YouTubeShort", "https://youtu.be"),
         https("YouTube", "YouTubeImage", "https://i.ytimg.com"),
-        https("YouTube", "YouTubeVideo", "https://redirector.googlevideo.com"),
+        https("YouTube", "YouTubeVideoRedirect", "https://redirector.googlevideo.com"),
         https("Google", "GoogleMain", "https://www.google.com"),
+        https("Google", "GoogleGstatic", "https://www.gstatic.com"),
         https("Cloudflare", "CloudflareWeb", "https://www.cloudflare.com"),
-        ping("DNS", "CloudflareDNS", "1.1.1.1"),
-        ping("DNS", "GoogleDNS", "8.8.8.8"),
+        https("Cloudflare", "CloudflareCDN", "https://cdnjs.cloudflare.com"),
+        ping("DNS", "CloudflareDNS1111", "1.1.1.1"),
+        ping("DNS", "CloudflareDNS1001", "1.0.0.1"),
+        ping("DNS", "GoogleDNS8888", "8.8.8.8"),
+        ping("DNS", "GoogleDNS8844", "8.8.4.4"),
     ]
 }
 

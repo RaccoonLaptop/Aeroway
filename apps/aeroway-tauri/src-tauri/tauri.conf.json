@@ -27,9 +27,9 @@
       "../../../packaging/strategies.json": "strategies.json",
       "../../../packaging/zapret/bin": "zapret/bin",
       "../../../packaging/zapret/lua": "zapret/lua",
-      "../../../packaging/zapret/lists": "zapret/lists",
-      "../../../packaging/zapret/utils": "zapret/utils",
-      "../../../packaging/windivert": "windivert"
+      "../../../packaging/lists": "lists",
+      "../../../packaging/windivert/hide": "windivert/hide",
+      "../../../packaging/windivert/stock": "windivert/stock"
     }
   }
 }

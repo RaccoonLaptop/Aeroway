@@ -1,4 +1,4 @@
-use crate::error::{AerowayError, Result};
+use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -124,17 +124,3 @@ pub fn write_mode(utils_dir: &Path, mode: YoutubeWsMode) -> Result<()> {
     Ok(())
 }
 
-pub fn parse_known(mode: &str) -> Result<YoutubeWsMode> {
-    let parsed = YoutubeWsMode::parse(mode);
-    if parsed.as_str() == mode.trim().to_ascii_lowercase() || mode.trim().is_empty() {
-        if mode.trim().is_empty() {
-            return Ok(YoutubeWsMode::default());
-        }
-        return Ok(parsed);
-    }
-    if YoutubeWsMode::ALL.iter().any(|m| m.as_str() == mode.trim()) {
-        Ok(parsed)
-    } else {
-        Err(AerowayError::msg(format!("неизвестный режим YouTube WS: {mode}")))
-    }
-}

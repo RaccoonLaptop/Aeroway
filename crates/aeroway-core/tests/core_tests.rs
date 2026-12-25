@@ -24,7 +24,7 @@ fn catalog() -> StrategyCatalog {
 fn ctx(mode: YoutubeWsMode) -> LaunchContext {
     LaunchContext {
         bin_dir: PathBuf::from("/opt/aeroway/zapret/bin"),
-        lists_dir: PathBuf::from("/opt/aeroway/zapret/lists"),
+        lists_dir: PathBuf::from("/opt/aeroway/lists"),
         lua_dir: PathBuf::from("/opt/aeroway/zapret/lua"),
         game_filter: GameFilterState::default(),
         youtube_ws: mode,
@@ -110,7 +110,7 @@ fn niko_alt11_winws2_arguments() {
     assert!(joined.contains("--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6"));
     assert!(joined.contains("seqovl=681:seqovl_pattern=tls_google"));
     assert!(joined.contains("seqovl=664:seqovl_pattern=tls_onetrust"));
-    assert!(joined.contains("--hostlist=/opt/aeroway/zapret/lists/list-google.txt"));
+    assert!(joined.contains("--hostlist=/opt/aeroway/lists/list-google.txt"));
     assert!(joined.contains("--lua-init=@/opt/aeroway/zapret/lua/blobs.lua"));
     assert!(!joined.contains("winws.exe"));
     assert!(!joined.contains("--dpi-desync"));
@@ -192,11 +192,14 @@ fn parse_update_json_from_repo() {
 
 #[test]
 fn parse_targets_file() {
-    let text = std::fs::read_to_string(repo_root().join("packaging/zapret/utils/targets.txt")).unwrap();
-    let targets = parse_targets(&text);
+    let targets = aeroway_core::targets::default_targets();
     assert!(targets.iter().any(|t| t.key == "DiscordMain"));
     assert!(targets.iter().any(|t| t.key == "YouTubeWeb"));
     assert!(targets.iter().any(|t| t.ping_only()));
+    let parsed = parse_targets(
+        "### Discord\nDiscordMain = \"https://discord.com\"\nCloudflareDNS = \"PING:1.1.1.1\"\n",
+    );
+    assert_eq!(parsed.len(), 2);
 }
 
 #[test]

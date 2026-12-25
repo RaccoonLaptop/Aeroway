@@ -45,6 +45,8 @@ struct EngineInner {
     paths: AerowayPaths,
     settings: AppSettings,
     catalog: StrategyCatalog,
+    game_filter: GameFilterState,
+    lists: Vec<ListFileInfo>,
 }
 
 impl Engine {
@@ -68,6 +70,8 @@ impl Engine {
         if settings.hide_windivert {
             let _ = windivert::apply_hide(&paths, true);
         }
+        let game_filter = game_filter::read(&paths.utils_dir);
+        let lists = lists::list_files(&paths.lists_dir)?;
         let tests = TestController::new();
         tests.restore(test_runner::load_results(&paths.test_results_json));
         Ok(Self {
@@ -75,6 +79,8 @@ impl Engine {
                 paths,
                 settings,
                 catalog,
+                game_filter,
+                lists,
             })),
             bypass: BypassController::new(),
             tests,
@@ -89,11 +95,11 @@ impl Engine {
             elevated: admin::is_elevated(),
             settings: inner.settings.clone(),
             strategies: inner.catalog.strategies.clone(),
-            lists: lists::list_files(&inner.paths.lists_dir)?,
+            lists: inner.lists.clone(),
             bypass: self.bypass.status(),
             youtube_ws: inner.settings.youtube_ws,
             hide_windivert: inner.settings.hide_windivert,
-            game_filter: game_filter::read(&inner.paths.utils_dir),
+            game_filter: inner.game_filter.clone(),
             test: self.tests.progress(),
         })
     }
@@ -156,8 +162,9 @@ impl Engine {
     }
 
     pub fn set_game_filter(&self, state: GameFilterState) -> Result<()> {
-        let inner = self.inner.lock();
+        let mut inner = self.inner.lock();
         game_filter::write(&inner.paths.utils_dir, &state)?;
+        inner.game_filter = state;
         Ok(())
     }
 
@@ -167,8 +174,10 @@ impl Engine {
     }
 
     pub fn write_list(&self, name: &str, contents: &str) -> Result<()> {
-        let inner = self.inner.lock();
-        lists::write_list(&inner.paths.lists_dir, name, contents)
+        let mut inner = self.inner.lock();
+        lists::write_list(&inner.paths.lists_dir, name, contents)?;
+        inner.lists = lists::list_files(&inner.paths.lists_dir)?;
+        Ok(())
     }
 
     pub fn diagnostics(&self) -> DiagnosticReport {
@@ -182,6 +191,7 @@ impl Engine {
 
     pub fn cancel_test(&self) {
         self.tests.request_cancel();
+        let _ = self.bypass.stop();
     }
 
     pub async fn run_test(&self, request: TestRequest) -> Result<TestProgress> {
@@ -208,7 +218,7 @@ impl Engine {
             let targets: Vec<TestTarget> = if request.mode == TestMode::Quick {
                 targets::quick_targets()
             } else {
-                targets::load_targets(&inner.paths.utils_dir.join("targets.txt"))
+                targets::default_targets()
             };
             let restore = inner
                 .catalog
@@ -275,7 +285,7 @@ fn launch_context(inner: &EngineInner) -> LaunchContext {
         bin_dir: inner.paths.bin_dir.clone(),
         lists_dir: inner.paths.lists_dir.clone(),
         lua_dir: inner.paths.lua_dir.clone(),
-        game_filter: game_filter::read(&inner.paths.utils_dir),
+        game_filter: inner.game_filter.clone(),
         youtube_ws: inner.settings.youtube_ws,
     }
 }

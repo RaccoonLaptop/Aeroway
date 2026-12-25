@@ -54,11 +54,17 @@ impl AerowayPaths {
         ])
         .unwrap_or_else(|| install_dir.join("strategies.json"));
 
+        let lists_dir = first_existing(&[
+            install_dir.join("lists"),
+            install_dir.join("packaging").join("lists"),
+        ])
+        .unwrap_or_else(|| install_dir.join("lists"));
+
         Ok(Self {
             bin_dir: engine_dir.join("bin"),
-            lists_dir: engine_dir.join("lists"),
+            lists_dir,
             lua_dir: engine_dir.join("lua"),
-            utils_dir: engine_dir.join("utils"),
+            utils_dir: data_dir.clone(),
             settings_json: data_dir.join("settings.json"),
             test_results_json: data_dir.join("test_results.json"),
             install_dir,
@@ -87,6 +93,8 @@ fn find_install_dir(start: &Path) -> Result<PathBuf> {
     for _ in 0..8 {
         if dir.join("strategies.json").exists()
             || dir.join("packaging").join("strategies.json").exists()
+            || dir.join("lists").exists()
+            || dir.join("packaging").join("lists").exists()
             || dir.join("zapret").join("bin").exists()
         {
             return Ok(dir);

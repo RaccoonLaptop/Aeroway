@@ -36,6 +36,13 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительно:"; Flags: unchecked
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\zapret\lists"
+Type: filesandordirs; Name: "{app}\zapret\utils"
+Type: files; Name: "{app}\lists\*.backup"
+Type: files; Name: "{app}\windivert\README.md"
+Type: filesandordirs; Name: "{app}\windivert\upstream"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

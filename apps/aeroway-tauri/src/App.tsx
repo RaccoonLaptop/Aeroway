@@ -90,17 +90,18 @@ export default function App() {
         <div className="status-card">
           <span className={`status-dot ${snap?.bypass.running ? "on" : ""}`} />
           {snap?.bypass.running ? `Работает — ${snap.bypass.strategy_name}` : "Остановлен"}
-          <div>v{snap?.version ?? "3.0.0"} · Flowseal {snap?.flowseal ?? "2.0.0"}</div>
+          <div>v{snap?.version ?? "3.0.0"} · winws2</div>
         </div>
       </aside>
       <main className="content">
         <AnimatePresence mode="wait">
           <motion.div
             key={page}
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            style={{ opacity: 1 }}
           >
             {page === "home" && snap && (
               <HomePage
@@ -218,8 +219,8 @@ function StrategiesPage(props: {
           <article key={strategy.id} className="card">
             <div className="row">
               <strong>{strategy.name}</strong>
-              {strategy.personal && <span className="gold">личная</span>}
-              {strategy.recommended && !strategy.personal && <span className="gold">рекомендуем</span>}
+              {strategy.personal && <span className="pill personal">личная</span>}
+              {strategy.recommended && !strategy.personal && <span className="pill">рекомендуем</span>}
             </div>
             <p className="muted">{strategy.description}</p>
             <div className="row">
@@ -395,7 +396,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
   return (
     <section>
       <h2 className="page-title">Сервис</h2>
-      <p className="page-sub">Карточки настроек в духе PowerToys.</p>
+      <p className="page-sub">Системные параметры обхода, служба Windows и диагностика.</p>
       <div className="grid two">
         <article className="card">
           <h3>YouTube WS</h3>

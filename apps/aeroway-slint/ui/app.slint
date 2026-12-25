@@ -1,5 +1,3 @@
-import { Button, ComboBox, LineEdit, TextEdit, CheckBox, ScrollView, VerticalBox, HorizontalBox, Switch } from "std-widgets.slint";
-
 export struct StrategyItem {
     id: string,
     name: string,
@@ -17,12 +15,151 @@ export struct ResultItem {
     score: string,
 }
 
+component GoldButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 40px;
+    min-width: 120px;
+    border-radius: 12px;
+    background: !root.enabled ? #7a6230 : (touch.has-hover ? #f8d56b : #f5c451);
+    animate background { duration: 140ms; }
+    Text {
+        text: root.text;
+        color: #050b1b;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component GhostButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 40px;
+    min-width: 120px;
+    border-radius: 12px;
+    background: touch.has-hover ? #1a4068 : #12355b;
+    border-width: 1px;
+    border-color: #2a4d73;
+    animate background { duration: 140ms; }
+    Text {
+        text: root.text;
+        color: #f8fafc;
+        font-weight: 650;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component DangerButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 40px;
+    min-width: 100px;
+    border-radius: 12px;
+    background: touch.has-hover ? #e11d48 : #c2415a;
+    animate background { duration: 140ms; }
+    Text {
+        text: root.text;
+        color: #ffffff;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component AeroSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    callback toggled(bool);
+    width: 46px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.checked ? #eab308 : #12355b;
+    border-width: 1px;
+    border-color: root.checked ? #f5c451 : #7dd3fc;
+    animate background { duration: 140ms; }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? #050b1b : #f8fafc;
+        animate x { duration: 140ms; }
+    }
+    TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+component AeroCheck inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled;
+    height: 32px;
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: root.checked ? #f5c451 : #7dd3fc;
+            background: root.checked ? #eab308 : #0a1c34;
+            Text {
+                text: root.checked ? "✓" : "";
+                color: #050b1b;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.text;
+            color: #f8fafc;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> personal: false;
+    height: 22px;
+    min-width: 78px;
+    border-radius: 11px;
+    background: root.personal ? #1a2614 : #2a2414;
+    border-width: 1px;
+    border-color: root.personal ? #8fd460 : #f5c451;
+    Text {
+        text: root.text;
+        color: root.personal ? #8fd460 : #f5c451;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component AerowayWindow inherits Window {
     in-out property <int> page: 0;
     in-out property <bool> running: false;
     in-out property <string> status-text: "Остановлен";
-    in-out property <string> version-text: "v3.0.0 · Flowseal 2.0.0";
+    in-out property <string> version-text: "v3.0.0 · winws2";
     in-out property <[StrategyItem]> strategies;
+    in-out property <[StrategyItem]> home-strategies;
     in-out property <string> selected-id: "general";
     in-out property <string> selected-name: "general";
     in-out property <bool> autostart: false;
@@ -82,8 +219,8 @@ export component AerowayWindow inherits Window {
                         height: 42px;
                     }
                     VerticalLayout {
-                        Text { text: "Aeroway"; color: #f4e7c6; font-size: 22px; font-weight: 700; }
-                        Text { text: "Автор: Niko"; color: #c9b896; font-size: 12px; }
+                        Text { text: "Aeroway"; color: #f8fafc; font-size: 22px; font-weight: 700; }
+                        Text { text: "Автор: Niko"; color: #94a3b8; font-size: 12px; }
                     }
                 }
                 for item[index] in ["Главная", "Стратегии", "Тест стратегий", "Списки", "Сервис", "Настройки"]: Rectangle {
@@ -93,7 +230,7 @@ export component AerowayWindow inherits Window {
                     animate background { duration: 160ms; }
                     Text {
                         text: item;
-                        color: root.page == index ? #e0b240 : #f4e7c6;
+                        color: root.page == index ? #f5c451 : #f8fafc;
                         x: 14px;
                         vertical-alignment: center;
                     }
@@ -108,8 +245,8 @@ export component AerowayWindow inherits Window {
                     border-color: #2a4d73;
                     VerticalLayout {
                         padding: 10px;
-                        Text { text: root.status-text; color: #c9b896; }
-                        Text { text: root.version-text; color: #c9b896; font-size: 12px; }
+                        Text { text: root.status-text; color: #94a3b8; }
+                        Text { text: root.version-text; color: #94a3b8; font-size: 12px; }
                     }
                 }
             }
@@ -122,58 +259,67 @@ export component AerowayWindow inherits Window {
                 padding: 36px;
                 alignment: center;
                 spacing: 18px;
-                Text { text: "Aeroway"; color: #f4e7c6; font-size: 28px; horizontal-alignment: center; }
-                Text { text: "Выберите стратегию и нажмите кнопку подключения"; color: #c9b896; horizontal-alignment: center; }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 10px;
-                    for strategy in root.strategies: Rectangle {
-                        min-width: 140px;
-                        height: 48px;
-                        border-radius: 12px;
-                        border-width: 1px;
-                        border-color: strategy.id == root.selected-id ? #e0b240 : #2a4d73;
-                        background: #0c1628;
-                        Text { text: strategy.name; color: #f4e7c6; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.select-strategy(strategy.id); } }
-                    }
-                }
-                Rectangle {
-                    width: 240px;
+                Text { text: "Aeroway"; color: #f8fafc; font-size: 28px; horizontal-alignment: center; }
+                Text { text: "Выберите стратегию и нажмите кнопку подключения"; color: #94a3b8; horizontal-alignment: center; }
+                Flickable {
                     height: 64px;
-                    border-radius: 32px;
-                    background: root.running ? #14261c : #e0b240;
-                    border-width: root.running ? 2px : 0px;
-                    border-color: #8fd460;
-                    animate background { duration: 220ms; }
-                    Text {
-                        text: root.running ? "ОСТАНОВИТЬ" : "ПОДКЛЮЧИТЬ";
-                        color: root.running ? #8fd460 : #050b1b;
-                        font-weight: 800;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    content-height: 64px;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        for strategy in root.home-strategies: Rectangle {
+                            min-width: 148px;
+                            height: 48px;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: strategy.id == root.selected-id ? #f5c451 : #2a4d73;
+                            background: #0c1628;
+                            Text { text: strategy.name; color: #f8fafc; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.select-strategy(strategy.id); } }
+                        }
                     }
-                    TouchArea { clicked => { root.toggle-connect(); } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 240px;
+                        height: 64px;
+                        border-radius: 32px;
+                        background: root.running ? #14261c : #f5c451;
+                        border-width: root.running ? 2px : 0px;
+                        border-color: #8fd460;
+                        animate background { duration: 220ms; }
+                        Text {
+                            text: root.running ? "ОСТАНОВИТЬ" : "ПОДКЛЮЧИТЬ";
+                            color: root.running ? #8fd460 : #050b1b;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.toggle-connect(); } }
+                    }
                 }
                 HorizontalLayout {
                     alignment: center;
                     spacing: 10px;
-                    Text { text: "Автозапуск"; color: #f4e7c6; vertical-alignment: center; }
-                    Switch {
+                    Text { text: "Автозапуск"; color: #f8fafc; vertical-alignment: center; }
+                    AeroSwitch {
                         checked: root.autostart;
-                        toggled => { root.set-autostart(self.checked); }
+                        toggled(value) => { root.set-autostart(value); }
                     }
                 }
             }
 
-            if root.page == 1: ScrollView {
+            if root.page == 1: Flickable {
                 VerticalLayout {
                     padding: 28px;
                     spacing: 12px;
-                    Text { text: "Стратегии"; color: #f4e7c6; font-size: 28px; }
-                    Text { text: "Готовые конфиги Flowseal 2.0.0 и личная стратегия Niko_ALT11 на winws2."; color: #c9b896; }
+                    Text { text: "Стратегии"; color: #f8fafc; font-size: 28px; }
+                    Text { text: "Готовые конфиги Flowseal 2.0.0 и личная стратегия Niko_ALT11 на winws2."; color: #94a3b8; }
                     for strategy in root.strategies: Rectangle {
-                        height: 118px;
+                        height: 128px;
                         border-radius: 16px;
                         background: #0d2240;
                         border-width: 1px;
@@ -182,14 +328,16 @@ export component AerowayWindow inherits Window {
                             padding: 14px;
                             spacing: 6px;
                             HorizontalLayout {
-                                Text { text: strategy.name; color: #f4e7c6; font-weight: 700; }
-                                Text { text: strategy.personal ? "личная" : (strategy.recommended ? "рекомендуем" : ""); color: #e0b240; }
+                                spacing: 8px;
+                                Text { text: strategy.name; color: #f8fafc; font-weight: 700; }
+                                if strategy.personal: Pill { text: "личная"; personal: true; }
+                                if strategy.recommended && !strategy.personal: Pill { text: "рекомендуем"; }
                             }
-                            Text { text: strategy.description; color: #c9b896; wrap: word-wrap; }
+                            Text { text: strategy.description; color: #94a3b8; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 8px;
-                                Button { text: "Выбрать"; clicked => { root.select-strategy(strategy.id); } }
-                                Button { text: "Применить"; primary: true; clicked => { root.apply-strategy(strategy.id); } }
+                                GhostButton { text: "Выбрать"; clicked => { root.select-strategy(strategy.id); } }
+                                GoldButton { text: "Применить"; clicked => { root.apply-strategy(strategy.id); } }
                             }
                         }
                     }
@@ -199,13 +347,13 @@ export component AerowayWindow inherits Window {
             if root.page == 2: VerticalLayout {
                 padding: 28px;
                 spacing: 12px;
-                Text { text: "Тест стратегий"; color: #f4e7c6; font-size: 28px; }
-                Text { text: "Прямые HTTPS/TLS-проверки и ping без PowerShell и bat-файлов."; color: #c9b896; }
+                Text { text: "Тест стратегий"; color: #f8fafc; font-size: 28px; }
+                Text { text: "Прямые HTTPS/TLS-проверки и ping без PowerShell и bat-файлов."; color: #94a3b8; }
                 HorizontalLayout {
                     spacing: 8px;
-                    Button { text: "Быстрый тест"; clicked => { root.start-test("quick"); } }
-                    Button { text: "Полный тест"; clicked => { root.start-test("full"); } }
-                    Button { text: "Стоп"; clicked => { root.stop-test(); } }
+                    GoldButton { text: "Быстрый тест"; clicked => { root.start-test("quick"); } }
+                    GhostButton { text: "Полный тест"; clicked => { root.start-test("full"); } }
+                    DangerButton { text: "Стоп"; clicked => { root.stop-test(); } }
                 }
                 Rectangle {
                     height: 10px;
@@ -215,26 +363,24 @@ export component AerowayWindow inherits Window {
                         x: 0;
                         height: 10px;
                         width: parent.width * root.test-progress;
-                        background: #e0b240;
+                        background: #f5c451;
                         border-radius: 6px;
                         animate width { duration: 180ms; }
                     }
                 }
-                Text { text: root.test-message; color: #c9b896; }
-                ScrollView {
-                    height: 150px;
+                Text { text: root.test-message; color: #94a3b8; }
+                Flickable {
+                    height: 168px;
                     VerticalLayout {
                         spacing: 6px;
-                        for strategy in root.strategies: HorizontalLayout {
-                            CheckBox {
-                                text: strategy.name;
-                                checked: strategy.selected-for-test;
-                                toggled => { root.toggle-test-strategy(strategy.id); }
-                            }
+                        for strategy in root.strategies: AeroCheck {
+                            text: strategy.name;
+                            checked: strategy.selected-for-test;
+                            toggled => { root.toggle-test-strategy(strategy.id); }
                         }
                     }
                 }
-                ScrollView {
+                Flickable {
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 8px;
@@ -245,10 +391,10 @@ export component AerowayWindow inherits Window {
                             HorizontalLayout {
                                 padding: 10px;
                                 spacing: 10px;
-                                Text { text: row.name; color: #f4e7c6; width: 180px; vertical-alignment: center; }
+                                Text { text: row.name; color: #f8fafc; width: 180px; vertical-alignment: center; }
                                 Text { text: row.badges; color: #8fd460; horizontal-stretch: 1; vertical-alignment: center; }
-                                Text { text: row.ping; color: #c9b896; width: 80px; vertical-alignment: center; }
-                                Button { text: "Применить"; clicked => { root.apply-result(row.id); } }
+                                Text { text: row.ping; color: #94a3b8; width: 80px; vertical-alignment: center; }
+                                GoldButton { text: "Применить"; clicked => { root.apply-result(row.id); } }
                             }
                         }
                     }
@@ -258,33 +404,87 @@ export component AerowayWindow inherits Window {
             if root.page == 3: VerticalLayout {
                 padding: 28px;
                 spacing: 12px;
-                Text { text: "Списки"; color: #f4e7c6; font-size: 28px; }
-                ComboBox {
-                    model: root.list-names;
-                    current-index <=> root.list-index;
-                    selected => { root.select-list(self.current-index); }
+                Text { text: "Списки"; color: #f8fafc; font-size: 28px; }
+                Text { text: "Пользовательские домены и исключения можно править здесь."; color: #94a3b8; }
+                Flickable {
+                    height: 86px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for name[index] in root.list-names: Rectangle {
+                            min-width: 170px;
+                            height: 36px;
+                            border-radius: 10px;
+                            background: index == root.list-index ? #1a4068 : #0d2240;
+                            border-width: 1px;
+                            border-color: index == root.list-index ? #f5c451 : #2a4d73;
+                            Text { text: name; color: #f8fafc; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea {
+                                clicked => {
+                                    root.list-index = index;
+                                    root.select-list(index);
+                                }
+                            }
+                        }
+                    }
                 }
-                TextEdit { text <=> root.list-text; }
-                Button { text: "Сохранить"; primary: true; clicked => { root.save-list(); } }
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 12px;
+                    background: #0a1c34;
+                    border-width: 1px;
+                    border-color: #2a4d73;
+                    TextInput {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height - 24px;
+                        text <=> root.list-text;
+                        color: #f8fafc;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                        single-line: false;
+                    }
+                }
+                GoldButton { text: "Сохранить"; clicked => { root.save-list(); } }
             }
 
-            if root.page == 4: ScrollView {
+            if root.page == 4: Flickable {
                 VerticalLayout {
                     padding: 28px;
                     spacing: 12px;
-                    Text { text: "Сервис"; color: #f4e7c6; font-size: 28px; }
+                    Text { text: "Сервис"; color: #f8fafc; font-size: 28px; }
+                    Text { text: "Системные параметры обхода, служба Windows и диагностика."; color: #94a3b8; }
                     Rectangle {
-                        height: 120px;
+                        height: 132px;
                         border-radius: 16px;
                         background: #0d2240;
                         VerticalLayout {
                             padding: 14px;
-                            Text { text: "YouTube WS"; color: #f4e7c6; font-weight: 700; }
-                            Text { text: "По умолчанию ws-disorder. Применяется при перезапуске обхода."; color: #c9b896; }
-                            ComboBox {
-                                model: root.youtube-modes;
-                                current-index <=> root.youtube-index;
-                                selected => { root.set-youtube(self.current-index); }
+                            spacing: 8px;
+                            Text { text: "YouTube WS"; color: #f8fafc; font-weight: 700; }
+                            Text { text: "По умолчанию ws-disorder. Применяется при перезапуске обхода."; color: #94a3b8; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for mode[index] in root.youtube-modes: Rectangle {
+                                    min-width: 110px;
+                                    height: 34px;
+                                    border-radius: 10px;
+                                    background: index == root.youtube-index ? #f5c451 : #12355b;
+                                    border-width: 1px;
+                                    border-color: index == root.youtube-index ? #f5c451 : #2a4d73;
+                                    Text {
+                                        text: mode;
+                                        color: index == root.youtube-index ? #050b1b : #f8fafc;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            root.youtube-index = index;
+                                            root.set-youtube(index);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -295,10 +495,10 @@ export component AerowayWindow inherits Window {
                         HorizontalLayout {
                             padding: 14px;
                             VerticalLayout {
-                                Text { text: "Скрыть WinDivert от античита"; color: #f4e7c6; font-weight: 700; }
-                                Text { text: "Служба Monkey. По умолчанию выключено."; color: #c9b896; }
+                                Text { text: "Скрыть WinDivert от античита"; color: #f8fafc; font-weight: 700; }
+                                Text { text: "Служба Monkey. По умолчанию выключено."; color: #94a3b8; }
                             }
-                            Switch { checked: root.hide-windivert; toggled => { root.set-hide(self.checked); } }
+                            AeroSwitch { checked: root.hide-windivert; toggled(value) => { root.set-hide(value); } }
                         }
                     }
                     Rectangle {
@@ -308,10 +508,10 @@ export component AerowayWindow inherits Window {
                         HorizontalLayout {
                             padding: 14px;
                             VerticalLayout {
-                                Text { text: "Служба Windows"; color: #f4e7c6; font-weight: 700; }
-                                Text { text: "Запускать winws2 как службу zapret."; color: #c9b896; }
+                                Text { text: "Служба Windows"; color: #f8fafc; font-weight: 700; }
+                                Text { text: "Запускать winws2 как службу zapret."; color: #94a3b8; }
                             }
-                            Switch { checked: root.run-as-service; toggled => { root.set-service(self.checked); } }
+                            AeroSwitch { checked: root.run-as-service; toggled(value) => { root.set-service(value); } }
                         }
                     }
                     Rectangle {
@@ -320,9 +520,10 @@ export component AerowayWindow inherits Window {
                         background: #0d2240;
                         VerticalLayout {
                             padding: 14px;
-                            Text { text: "Диагностика"; color: #f4e7c6; font-weight: 700; }
-                            Button { text: "Запустить диагностику"; clicked => { root.run-diagnostics(); } }
-                            Text { text: root.diagnostics-text; color: #c9b896; wrap: word-wrap; }
+                            spacing: 8px;
+                            Text { text: "Диагностика"; color: #f8fafc; font-weight: 700; }
+                            GhostButton { text: "Запустить диагностику"; clicked => { root.run-diagnostics(); } }
+                            Text { text: root.diagnostics-text; color: #94a3b8; wrap: word-wrap; }
                         }
                     }
                 }
@@ -331,26 +532,28 @@ export component AerowayWindow inherits Window {
             if root.page == 5: VerticalLayout {
                 padding: 28px;
                 spacing: 12px;
-                Text { text: "Настройки"; color: #f4e7c6; font-size: 28px; }
+                Text { text: "Настройки"; color: #f8fafc; font-size: 28px; }
+                Text { text: "Обновления, автозапуск и сведения о программе."; color: #94a3b8; }
                 Rectangle {
                     height: 90px;
                     border-radius: 16px;
                     background: #0d2240;
                     HorizontalLayout {
                         padding: 14px;
-                        Text { text: "Автозапуск с Windows"; color: #f4e7c6; vertical-alignment: center; }
-                        Switch { checked: root.autostart; toggled => { root.set-autostart(self.checked); } }
+                        Text { text: "Автозапуск с Windows"; color: #f8fafc; vertical-alignment: center; }
+                        AeroSwitch { checked: root.autostart; toggled(value) => { root.set-autostart(value); } }
                     }
                 }
                 Rectangle {
-                    height: 110px;
+                    height: 120px;
                     border-radius: 16px;
                     background: #0d2240;
                     VerticalLayout {
                         padding: 14px;
-                        Text { text: "Обновления"; color: #f4e7c6; font-weight: 700; }
-                        Text { text: "Проверка через update.json."; color: #c9b896; }
-                        Button { text: "Проверить обновления"; clicked => { root.check-updates(); } }
+                        spacing: 8px;
+                        Text { text: "Обновления"; color: #f8fafc; font-weight: 700; }
+                        Text { text: "Проверка через update.json."; color: #94a3b8; }
+                        GoldButton { text: "Проверить обновления"; clicked => { root.check-updates(); } }
                     }
                 }
             }
@@ -365,10 +568,10 @@ export component AerowayWindow inherits Window {
         border-radius: 12px;
         background: #0d2240;
         border-width: 1px;
-        border-color: #e0b240;
+        border-color: #f5c451;
         Text {
             text: root.toast-text;
-            color: #f4e7c6;
+            color: #f8fafc;
             horizontal-alignment: center;
             vertical-alignment: center;
         }

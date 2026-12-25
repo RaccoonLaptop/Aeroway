@@ -44,7 +44,7 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             }
             .into(),
         );
-        ui.set_version_text(format!("v{} · Flowseal {}", snap.version, snap.flowseal).into());
+        ui.set_version_text(format!("v{} · winws2", snap.version).into());
         ui.set_autostart(snap.settings.autostart);
         ui.set_hide_windivert(snap.hide_windivert);
         ui.set_run_as_service(snap.settings.run_as_service);
@@ -55,10 +55,10 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             YoutubeWsMode::WsDisorder => 2,
             YoutubeWsMode::WsDisorder2 => 3,
         });
-        ui.set_strategies(ModelRc::new(VecModel::from(to_strategy_items(
-            engine,
-            selected_for_test,
-        ))));
+        let items = to_strategy_items(engine, selected_for_test);
+        let home_items = items.iter().take(5).cloned().collect::<Vec<_>>();
+        ui.set_strategies(ModelRc::new(VecModel::from(items)));
+        ui.set_home_strategies(ModelRc::new(VecModel::from(home_items)));
         ui.set_list_names(ModelRc::new(VecModel::from(
             snap.lists
                 .into_iter()
@@ -127,6 +127,11 @@ fn main() -> anyhow::Result<()> {
 
     let engine = Arc::new(Engine::load()?);
     let ui = AerowayWindow::new()?;
+    if let Ok(page) = std::env::var("AEROWAY_PAGE") {
+        if let Ok(index) = page.parse::<i32>() {
+            ui.set_page(index);
+        }
+    }
     let selected_for_test = Rc::new(RefCell::new(Vec::<String>::new()));
     refresh(&ui, &engine, &selected_for_test.borrow());
 

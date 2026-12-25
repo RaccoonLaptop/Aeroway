@@ -9,7 +9,7 @@ use crate::paths::AerowayPaths;
 use crate::settings::AppSettings;
 use crate::strategies::{LaunchContext, Strategy, StrategyCatalog};
 use crate::targets::{self, TestTarget};
-use crate::test_runner::{TestController, TestMode, TestProgress, TestRequest};
+use crate::test_runner::{self, TestController, TestMode, TestProgress, TestRequest};
 use crate::update::{self, UpdateManifest};
 use crate::windivert;
 use crate::youtube_ws::{self, YoutubeWsMode};
@@ -68,6 +68,8 @@ impl Engine {
         if settings.hide_windivert {
             let _ = windivert::apply_hide(&paths, true);
         }
+        let tests = TestController::new();
+        tests.restore(test_runner::load_results(&paths.test_results_json));
         Ok(Self {
             inner: Arc::new(Mutex::new(EngineInner {
                 paths,
@@ -75,7 +77,7 @@ impl Engine {
                 catalog,
             })),
             bypass: BypassController::new(),
-            tests: TestController::new(),
+            tests,
         })
     }
 
@@ -200,6 +202,9 @@ impl Engine {
                     strategies = inner.catalog.strategies.iter().take(6).cloned().collect();
                 }
             }
+            if request.mode == TestMode::Custom && request.strategy_ids.is_empty() {
+                strategies.clear();
+            }
             let targets: Vec<TestTarget> = if request.mode == TestMode::Quick {
                 targets::quick_targets()
             } else {
@@ -227,9 +232,20 @@ impl Engine {
             )
         };
         self.tests
-            .run(paths, self.bypass.clone(), strategies, ctx, targets, restore)
+            .run(
+                paths.clone(),
+                self.bypass.clone(),
+                strategies,
+                ctx,
+                targets,
+                restore,
+            )
             .await?;
-        Ok(self.tests.progress())
+        let progress = self.tests.progress();
+        if !progress.results.is_empty() {
+            test_runner::save_results(&paths.test_results_json, &progress.results)?;
+        }
+        Ok(progress)
     }
 
     pub async fn check_update(&self) -> Result<Option<UpdateManifest>> {

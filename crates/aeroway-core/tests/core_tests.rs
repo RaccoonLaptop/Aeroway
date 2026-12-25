@@ -209,6 +209,9 @@ fn sort_best_results_first() {
             ok_count: 1,
             fail_count: 3,
             avg_latency_ms: Some(80),
+            pass_percent: 0,
+            avg_ping_ms: Some(80),
+            rank: None,
             checks: vec![],
         },
         StrategyTestResult {
@@ -218,12 +221,55 @@ fn sort_best_results_first() {
             ok_count: 4,
             fail_count: 0,
             avg_latency_ms: Some(40),
+            pass_percent: 0,
+            avg_ping_ms: Some(40),
+            rank: None,
+            checks: vec![],
+        },
+        StrategyTestResult {
+            strategy_id: "c".into(),
+            strategy_name: "C".into(),
+            score: 200,
+            ok_count: 4,
+            fail_count: 0,
+            avg_latency_ms: Some(20),
+            pass_percent: 0,
+            avg_ping_ms: Some(20),
+            rank: None,
             checks: vec![],
         },
     ];
     sort_results(&mut results);
-    assert_eq!(results[0].strategy_id, "a");
+    assert_eq!(results[0].strategy_id, "c");
+    assert_eq!(results[0].rank, Some(1));
+    assert_eq!(results[1].strategy_id, "a");
+    assert_eq!(results[1].pass_percent, 100);
+    assert_eq!(results[2].rank, Some(3));
+    assert_eq!(aeroway_core::test_runner::pass_percent(4, 5), 80);
     assert!(score_result(4, 0, Some(40)) > score_result(1, 3, Some(80)));
+}
+
+#[test]
+fn save_and_load_test_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test_results.json");
+    let mut results = vec![StrategyTestResult {
+        strategy_id: "niko-alt11".into(),
+        strategy_name: "Niko_ALT11".into(),
+        score: 0,
+        ok_count: 19,
+        fail_count: 1,
+        avg_latency_ms: Some(42),
+        pass_percent: 0,
+        avg_ping_ms: Some(42),
+        rank: None,
+        checks: vec![],
+    }];
+    sort_results(&mut results);
+    aeroway_core::test_runner::save_results(&path, &results).unwrap();
+    let loaded = aeroway_core::test_runner::load_results(&path);
+    assert_eq!(loaded[0].pass_percent, 95);
+    assert_eq!(loaded[0].rank, Some(1));
 }
 
 #[test]
@@ -301,6 +347,9 @@ fn test_request_modes_deserialize() {
     let full: TestRequest =
         serde_json::from_str(r#"{"mode":"full","strategy_ids":["general","niko-alt11"]}"#).unwrap();
     assert_eq!(full.strategy_ids.len(), 2);
+    let custom: TestRequest =
+        serde_json::from_str(r#"{"mode":"custom","strategy_ids":["niko-alt11"]}"#).unwrap();
+    assert_eq!(custom.mode, TestMode::Custom);
 }
 
 #[test]

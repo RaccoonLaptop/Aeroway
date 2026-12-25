@@ -11,6 +11,7 @@ export type BypassStatus = {
   running: boolean;
   strategy_id: string | null;
   strategy_name: string | null;
+  uptime_secs: number | null;
 };
 
 export type TargetCheck = {
@@ -29,6 +30,9 @@ export type StrategyTestResult = {
   ok_count: number;
   fail_count: number;
   avg_latency_ms: number | null;
+  pass_percent: number;
+  avg_ping_ms: number | null;
+  rank: number | null;
   checks: TargetCheck[];
 };
 
@@ -62,6 +66,8 @@ export type Snapshot = {
   test: TestProgress;
 };
 
+export type TestMode = "quick" | "full" | "custom";
+
 let mockStrategies: Strategy[] = [];
 let strategiesLoaded = false;
 
@@ -73,7 +79,6 @@ async function loadMockStrategies(): Promise<Strategy[]> {
   const catalog = (await response.json()) as { strategies: Strategy[] };
   mockStrategies = [...catalog.strategies].sort((a, b) => {
     if (a.personal !== b.personal) return a.personal ? -1 : 1;
-    if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
     return a.name.localeCompare(b.name, "ru", { numeric: true });
   });
   strategiesLoaded = true;
@@ -103,7 +108,7 @@ let mockSnap: Snapshot = {
     { name: "list-general.txt", user_editable: true, protected: true },
     { name: "list-google.txt", user_editable: true, protected: true },
   ],
-  bypass: { running: false, strategy_id: null, strategy_name: null },
+  bypass: { running: false, strategy_id: null, strategy_name: null, uptime_secs: null },
   youtube_ws: "ws-disorder",
   hide_windivert: false,
   test: {
@@ -139,12 +144,13 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
         running: true,
         strategy_id: id,
         strategy_name: strategy?.name ?? id,
+        uptime_secs: 0,
       };
       mockSnap.settings.last_strategy = id;
       return structuredClone(mockSnap.bypass) as T;
     }
     case "stop_bypass":
-      mockSnap.bypass = { running: false, strategy_id: null, strategy_name: null };
+      mockSnap.bypass = { running: false, strategy_id: null, strategy_name: null, uptime_secs: null };
       return structuredClone(mockSnap.bypass) as T;
     case "set_youtube_ws":
       mockSnap.youtube_ws = String(args?.mode ?? "ws-disorder");
@@ -196,22 +202,33 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
             ok_count: 4,
             fail_count: 0,
             avg_latency_ms: 84,
+            pass_percent: 100,
+            avg_ping_ms: 42,
+            rank: 1,
             checks: [
               { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200" },
               { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 91, ping_ms: 38, detail: "HTTP 200" },
+              { key: "GoogleMain", group: "Google", ok: true, latency_ms: 70, ping_ms: 30, detail: "HTTP 200" },
               { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 66, ping_ms: 22, detail: "HTTP 200" },
+              { key: "CloudflareDNS", group: "DNS", ok: true, latency_ms: 18, ping_ms: 18, detail: "18 мс" },
             ],
           },
           {
             strategy_id: "general",
             strategy_name: "general",
             score: 180,
-            ok_count: 2,
+            ok_count: 3,
             fail_count: 2,
             avg_latency_ms: 140,
+            pass_percent: 60,
+            avg_ping_ms: 55,
+            rank: 2,
             checks: [
               { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200" },
               { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "timeout" },
+              { key: "GoogleMain", group: "Google", ok: true, latency_ms: 90, ping_ms: 40, detail: "HTTP 200" },
+              { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 80, ping_ms: 28, detail: "HTTP 200" },
+              { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа" },
             ],
           },
         ],
@@ -237,7 +254,7 @@ export const api = {
   diagnostics: () => invoke<Record<string, unknown>>("diagnostics"),
   testProgress: () => invoke<TestProgress>("test_progress"),
   cancelTest: () => invoke<void>("cancel_test"),
-  runTest: (mode: "quick" | "full", strategyIds: string[]) =>
+  runTest: (mode: TestMode, strategyIds: string[]) =>
     invoke<TestProgress>("run_test", { request: { mode, strategy_ids: strategyIds } }),
   checkUpdate: () => invoke<{ version: string; installerUrl: string } | null>("check_update"),
 };

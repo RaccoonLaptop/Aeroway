@@ -4,18 +4,24 @@ import {
   FolderOpen,
   Home,
   Layers,
-  Play,
+  Power,
   Search,
   Settings,
   Shield,
-  Square,
   TestTube2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { api, type Snapshot, type Strategy, type TestProgress } from "./api";
+import {
+  api,
+  type Snapshot,
+  type Strategy,
+  type StrategyTestResult,
+  type TestMode,
+  type TestProgress,
+} from "./api";
 
 type Page = "home" | "strategies" | "test" | "lists" | "service" | "settings";
-type Filter = "all" | "recommended" | "personal";
+type Filter = "all" | "top" | "personal";
 
 const NAV: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Главная", icon: Home },
@@ -34,12 +40,35 @@ function matchesQuery(strategy: Strategy, query: string) {
   return `${strategy.name} ${strategy.description} ${strategy.tags.join(" ")}`.toLowerCase().includes(q);
 }
 
-function applyFilter(strategies: Strategy[], filter: Filter, query: string) {
-  return strategies.filter((strategy) => {
-    if (filter === "recommended" && !strategy.recommended) return false;
-    if (filter === "personal" && !strategy.personal) return false;
-    return matchesQuery(strategy, query);
-  });
+function resultFor(results: StrategyTestResult[], id: string) {
+  return results.find((row) => row.strategy_id === id);
+}
+
+function formatUptime(secs: number | null | undefined) {
+  const total = Math.max(0, secs ?? 0);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return [h, m, s].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+function badgeText(strategy: Strategy, result?: StrategyTestResult) {
+  if (result) {
+    const ping = result.avg_ping_ms != null ? ` · ${result.avg_ping_ms} мс` : "";
+    if (result.rank && result.rank <= 3) {
+      return `Топ ${result.rank} · ${result.pass_percent}%`;
+    }
+    return `${result.pass_percent}%${ping}`;
+  }
+  if (strategy.personal) return "Авторская";
+  return null;
+}
+
+function Badge({ strategy, result }: { strategy: Strategy; result?: StrategyTestResult }) {
+  const text = badgeText(strategy, result);
+  if (!text) return null;
+  const top = Boolean(result?.rank && result.rank <= 3);
+  return <span className={`pill ${strategy.personal && !result ? "personal" : ""} ${top ? "top" : ""}`}>{text}</span>;
 }
 
 export default function App() {
@@ -123,7 +152,7 @@ export default function App() {
         <div className="status-card">
           <div className="status-line">
             <span className={`status-dot ${snap?.bypass.running ? "on" : ""}`} />
-            {snap?.bypass.running ? "Работает" : "Остановлен"}
+            {snap?.bypass.running ? "Подключено" : "Отключено"}
           </div>
           <div className="status-meta">
             {snap?.bypass.strategy_name ?? selectedStrategy?.name ?? "Стратегия не выбрана"}
@@ -146,8 +175,8 @@ export default function App() {
                 snap={snap}
                 selected={selectedStrategy}
                 busy={busy}
-                onSelect={setSelected}
                 onToggle={toggleConnect}
+                onChange={() => setPage("strategies")}
                 onAutostart={async (enabled) => {
                   await api.setAutostart(enabled);
                   toast(enabled ? "Автозапуск включён" : "Автозапуск выключен");
@@ -158,6 +187,7 @@ export default function App() {
             {page === "strategies" && snap && (
               <StrategiesPage
                 strategies={snap.strategies}
+                results={snap.test.results}
                 selected={selected}
                 activeId={snap.bypass.strategy_id}
                 onSelect={setSelected}
@@ -192,29 +222,47 @@ function HomePage(props: {
   snap: Snapshot;
   selected?: Strategy;
   busy: boolean;
-  onSelect: (id: string) => void;
   onToggle: () => void;
+  onChange: () => void;
   onAutostart: (enabled: boolean) => void;
 }) {
-  const [query, setQuery] = useState("");
   const running = props.snap.bypass.running;
-  const visible = applyFilter(props.snap.strategies, "all", query);
+  const result = props.selected ? resultFor(props.snap.test.results, props.selected.id) : undefined;
+  const summary = result
+    ? `${badgeText(props.selected!, result)}${result.avg_ping_ms != null ? ` · ${result.avg_ping_ms} мс` : ""}`
+    : "Не тестировалась";
   return (
-    <section className="home-layout">
+    <section className="home-layout airy">
       <div className="home-hero">
-        <h2 className="page-title">Подключение</h2>
-        <p className="page-sub">Выберите любую стратегию из полного каталога и запустите обход одной кнопкой.</p>
         <motion.button
-          className={`connect ${running ? "stop" : ""}`}
+          className={`power-btn ${running ? "on" : ""}`}
           onClick={props.onToggle}
           disabled={props.busy}
-          animate={{ scale: running ? [1, 1.03, 1] : [1, 1.015, 1] }}
-          transition={{ repeat: Infinity, duration: running ? 1.8 : 2.4 }}
+          animate={{ scale: running ? [1, 1.035, 1] : [1, 1.012, 1] }}
+          transition={{ repeat: Infinity, duration: running ? 1.8 : 2.6 }}
         >
-          {running ? "ОСТАНОВИТЬ" : "ПОДКЛЮЧИТЬ"}
+          <Power size={54} strokeWidth={2.2} />
         </motion.button>
-        <label className="autostart-row">
-          <span>Автозапуск</span>
+        <p className="power-status">
+          {running ? `Подключено · ${formatUptime(props.snap.bypass.uptime_secs)}` : "Отключено"}
+        </p>
+      </div>
+      <article className="card selected-strategy">
+        <div>
+          <span className="muted">Выбранная стратегия</span>
+          <div className="row start">
+            <strong>{props.selected?.name ?? "Не выбрана"}</strong>
+            {props.selected && <Badge strategy={props.selected} result={result} />}
+          </div>
+          <p className="muted">{summary}</p>
+        </div>
+        <button className="btn secondary" onClick={props.onChange}>
+          Сменить ›
+        </button>
+      </article>
+      <div className="quick-strip">
+        <label>
+          Автозапуск
           <button
             className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
             onClick={() => props.onAutostart(!props.snap.settings.autostart)}
@@ -222,46 +270,9 @@ function HomePage(props: {
             <i />
           </button>
         </label>
-      </div>
-      <div className="mini-grid">
-        <article className="mini-card">
-          <span>Активная стратегия</span>
-          <strong>{props.snap.bypass.strategy_name ?? props.selected?.name ?? "—"}</strong>
-        </article>
-        <article className="mini-card">
-          <span>Режим</span>
-          <strong>{props.snap.settings.run_as_service ? "Служба" : "Процесс"}</strong>
-        </article>
-        <article className="mini-card">
-          <span>YouTube WS</span>
-          <strong>{props.snap.youtube_ws}</strong>
-        </article>
-        <article className="mini-card">
-          <span>Monkey</span>
-          <strong>{props.snap.hide_windivert ? "Вкл" : "Выкл"}</strong>
-        </article>
-      </div>
-      <div className="card picker-card">
-        <div className="toolbar">
-          <div className="search">
-            <Search size={16} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск стратегии" />
-          </div>
-          <span className="muted">Всего: {props.snap.strategies.length}</span>
-        </div>
-        <div className="strategy-scroll">
-          {visible.map((strategy) => (
-            <button
-              key={strategy.id}
-              className={`strategy-pick ${props.selected?.id === strategy.id ? "selected" : ""}`}
-              onClick={() => props.onSelect(strategy.id)}
-            >
-              <span>{strategy.name}</span>
-              {strategy.personal && <em className="pill personal">Личная</em>}
-              {strategy.recommended && !strategy.personal && <em className="pill">рекомендуем</em>}
-            </button>
-          ))}
-        </div>
+        <span>YouTube WS: {props.snap.youtube_ws}</span>
+        <span>Monkey: {props.snap.hide_windivert ? "Вкл" : "Выкл"}</span>
+        <span>Режим: {props.snap.settings.run_as_service ? "Служба" : "Процесс"}</span>
       </div>
     </section>
   );
@@ -269,6 +280,7 @@ function HomePage(props: {
 
 function StrategiesPage(props: {
   strategies: Strategy[];
+  results: StrategyTestResult[];
   selected: string;
   activeId: string | null;
   onSelect: (id: string) => void;
@@ -276,55 +288,72 @@ function StrategiesPage(props: {
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const visible = applyFilter(props.strategies, filter, query);
+  const visible = props.strategies.filter((strategy) => {
+    if (filter === "personal" && !strategy.personal) return false;
+    if (filter === "top") {
+      const result = resultFor(props.results, strategy.id);
+      if (!result?.rank || result.rank > 3) return false;
+    }
+    return matchesQuery(strategy, query);
+  });
   return (
     <section className="fill-page">
       <h2 className="page-title">Стратегии</h2>
-      <p className="page-sub">Полный каталог Flowseal 2.0.0 и личная стратегия Niko_ALT11 на winws2.</p>
-      <div className="toolbar">
+      <p className="page-sub">Полный каталог Flowseal 2.0.0 и авторская стратегия Niko_ALT11 на winws2.</p>
+      <div className="toolbar airy-toolbar">
         <div className="search">
           <Search size={16} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по названию или описанию" />
         </div>
-        <div className="filters">
-          <button className={`chip-btn ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>
+        <div className="segment">
+          <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
             Все ({props.strategies.length})
           </button>
-          <button className={`chip-btn ${filter === "recommended" ? "on" : ""}`} onClick={() => setFilter("recommended")}>
-            Рекомендуемые
+          <button className={filter === "top" ? "on" : ""} onClick={() => setFilter("top")}>
+            Топ-3
           </button>
-          <button className={`chip-btn ${filter === "personal" ? "on" : ""}`} onClick={() => setFilter("personal")}>
+          <button className={filter === "personal" ? "on" : ""} onClick={() => setFilter("personal")}>
             Личные
           </button>
         </div>
       </div>
       <div className="cards-scroll">
         <div className="grid two">
-          {visible.map((strategy) => (
-            <article
-              key={strategy.id}
-              className={`card ${props.activeId === strategy.id || props.selected === strategy.id ? "active-card" : ""}`}
-            >
-              <div className="row">
-                <strong>{strategy.name}</strong>
-                {strategy.personal && <span className="pill personal">Личная</span>}
-                {strategy.recommended && !strategy.personal && <span className="pill">рекомендуем</span>}
-              </div>
-              <p className="muted">{strategy.description}</p>
-              <div className="row">
-                <button className="btn secondary" onClick={() => props.onSelect(strategy.id)}>
-                  Выбрать
-                </button>
-                <button className="btn" onClick={() => props.onApply(strategy.id)}>
-                  Применить
-                </button>
-              </div>
-            </article>
-          ))}
+          {visible.map((strategy) => {
+            const result = resultFor(props.results, strategy.id);
+            return (
+              <article
+                key={strategy.id}
+                className={`card ${props.activeId === strategy.id || props.selected === strategy.id ? "active-card" : ""}`}
+              >
+                <div className="row">
+                  <strong>{strategy.name}</strong>
+                  <Badge strategy={strategy} result={result} />
+                </div>
+                <p className="muted">{strategy.description}</p>
+                <div className="row">
+                  <span className="muted">
+                    {result
+                      ? `${result.pass_percent}% · ${result.avg_ping_ms != null ? `${result.avg_ping_ms} мс` : "пинг —"}`
+                      : "Не тестировалась"}
+                  </span>
+                  <button className="btn" onClick={() => props.onApply(strategy.id)}>
+                    Применить
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>
   );
+}
+
+function serviceState(checks: StrategyTestResult["checks"], group: string) {
+  const items = checks.filter((check) => check.group === group);
+  if (items.length === 0) return null;
+  return items.every((check) => check.ok);
 }
 
 function TestPage(props: {
@@ -333,41 +362,43 @@ function TestPage(props: {
   onRefresh: () => Promise<void>;
   toast: (text: string) => void;
 }) {
-  const [mode, setMode] = useState<"quick" | "full">("quick");
+  const [mode, setMode] = useState<TestMode>("quick");
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const percent = props.progress.total ? Math.round((props.progress.current_index / props.progress.total) * 100) : 0;
-  const visible = props.strategies.filter((s) => matchesQuery(s, query));
+  const visible = props.strategies.filter((strategy) => matchesQuery(strategy, query));
 
   const toggle = (id: string) => {
     setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
+  const start = async () => {
+    if (mode === "custom" && picked.length === 0) {
+      props.toast("Выберите хотя бы одну стратегию");
+      return;
+    }
+    props.toast("Тест запущен");
+    await api.runTest(mode, mode === "custom" ? picked : []);
+    await props.onRefresh();
   };
 
   return (
     <section className="fill-page">
       <h2 className="page-title">Тест стратегий</h2>
       <p className="page-sub">Прямые HTTPS/TLS-проверки и ping без PowerShell и bat-файлов.</p>
-      <div className="card control-bar">
-        <div className="filters">
-          <button className={`chip-btn ${mode === "quick" ? "on" : ""}`} onClick={() => setMode("quick")}>
-            Быстрый тест
+      <div className="test-toolbar">
+        <div className="segment">
+          <button className={mode === "quick" ? "on" : ""} onClick={() => setMode("quick")}>
+            Быстрый
           </button>
-          <button className={`chip-btn ${mode === "full" ? "on" : ""}`} onClick={() => setMode("full")}>
-            Полный тест
+          <button className={mode === "full" ? "on" : ""} onClick={() => setMode("full")}>
+            Полный
+          </button>
+          <button className={mode === "custom" ? "on" : ""} onClick={() => setMode("custom")}>
+            Выборочно
           </button>
         </div>
-        <div className="filters">
-          <button
-            className="btn"
-            disabled={props.progress.running}
-            onClick={async () => {
-              props.toast("Тест запущен");
-              await api.runTest(mode, picked);
-              await props.onRefresh();
-            }}
-          >
-            <Play size={16} /> Запустить тест
-          </button>
+        {props.progress.running ? (
           <button
             className="btn danger"
             onClick={async () => {
@@ -376,43 +407,45 @@ function TestPage(props: {
               await props.onRefresh();
             }}
           >
-            <Square size={14} /> Стоп
+            Остановить
           </button>
-        </div>
-        <div className="progress-wrap">
-          <div className="progress">
-            <span style={{ width: `${percent}%` }} />
-          </div>
-          <strong>{percent}%</strong>
-          <span className="muted">
-            {props.progress.running
-              ? `Сейчас: ${props.progress.current_strategy ?? "подготовка"}`
-              : props.progress.message || "Тест ещё не запускался"}
-          </span>
-        </div>
+        ) : (
+          <button className="btn" onClick={start}>
+            Запустить тест
+          </button>
+        )}
       </div>
-      <div className="test-grid">
-        <aside className="card test-side">
-          <div className="search">
-            <Search size={16} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск стратегии" />
+      <div className="progress-wrap slim">
+        <div className="progress">
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        <strong>{percent}%</strong>
+        <span className="muted">
+          {props.progress.running
+            ? `Сейчас: ${props.progress.current_strategy ?? "подготовка"}`
+            : props.progress.message || "Тест ещё не запускался"}
+        </span>
+      </div>
+      {mode === "custom" && (
+        <div className="card pick-panel">
+          <div className="toolbar airy-toolbar">
+            <div className="search">
+              <Search size={16} />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск стратегии" />
+            </div>
+            <div className="link-actions">
+              <button className="text-btn" onClick={() => setPicked(props.strategies.map((s) => s.id))}>
+                Выбрать все
+              </button>
+              <button className="text-btn" onClick={() => setPicked([])}>
+                Сбросить
+              </button>
+              <span className="muted">
+                Выбрано: {picked.length} из {props.strategies.length}
+              </span>
+            </div>
           </div>
-          <div className="filters">
-            <button className="chip-btn" onClick={() => setPicked(props.strategies.map((s) => s.id))}>
-              Все
-            </button>
-            <button
-              className="chip-btn"
-              onClick={() => setPicked(props.strategies.filter((s) => s.recommended || s.personal).map((s) => s.id))}
-            >
-              Популярные
-            </button>
-            <button className="chip-btn" onClick={() => setPicked([])}>
-              Сбросить
-            </button>
-          </div>
-          <p className="muted">Выбрано: {picked.length} из {props.strategies.length}</p>
-          <div className="check-scroll">
+          <div className="check-grid">
             {visible.map((strategy) => (
               <label key={strategy.id} className="check-row">
                 <input type="checkbox" checked={picked.includes(strategy.id)} onChange={() => toggle(strategy.id)} />
@@ -420,70 +453,77 @@ function TestPage(props: {
               </label>
             ))}
           </div>
-        </aside>
-        <div className="card test-main">
-          {props.progress.results.length === 0 ? (
-            <div className="empty-test">
-              <Activity size={28} />
-              <h3>Результаты появятся здесь</h3>
-              <p className="muted">Проверяются сервисы:</p>
-              <div className="service-pills">
-                {CHECK_SERVICES.map((name) => (
-                  <span key={name} className="pill">
-                    {name}
-                  </span>
-                ))}
-              </div>
-              <p className="muted">Отметьте стратегии слева или запустите быстрый тест по рекомендуемым.</p>
-            </div>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Стратегия</th>
-                  <th>Сервисы</th>
-                  <th>Пинг</th>
-                  <th>Оценка</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {props.progress.results.map((row) => (
-                  <tr key={row.strategy_id}>
-                    <td>{row.strategy_name}</td>
-                    <td>
-                      {row.checks.map((check) => (
-                        <span key={check.key} className={`badge ${check.ok ? "ok" : "fail"}`}>
-                          {check.group}: {check.ok ? "OK" : "нет"}
-                        </span>
-                      ))}
-                    </td>
-                    <td>{row.avg_latency_ms != null ? `${row.avg_latency_ms} мс` : "—"}</td>
-                    <td>
-                      <div className="score">
-                        <div className="score-bar">
-                          <span style={{ width: `${Math.max(8, Math.min(100, row.score / 4))}%` }} />
-                        </div>
-                        {row.score}
-                      </div>
-                    </td>
-                    <td>
-                      <button
-                        className="btn"
-                        onClick={async () => {
-                          await api.start(row.strategy_id);
-                          props.toast(`Применена ${row.strategy_name}`);
-                        }}
-                      >
-                        Применить
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </div>
+      )}
+      <div className="card test-main full">
+        {props.progress.results.length === 0 ? (
+          <div className="empty-test">
+            <Activity size={28} />
+            <h3>Результаты появятся здесь</h3>
+            <p className="muted">Проверяются сервисы:</p>
+            <div className="service-pills">
+              {CHECK_SERVICES.map((name) => (
+                <span key={name} className="pill">
+                  {name}
+                </span>
+              ))}
+            </div>
+            <p className="muted">Запустите быстрый или полный тест. Режим «Выборочно» проверяет только отмеченные стратегии.</p>
+          </div>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Место</th>
+                <th>Стратегия</th>
+                <th>Проход по доменам</th>
+                <th>Сервисы</th>
+                <th>Пинг</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {props.progress.results.map((row) => (
+                <tr key={row.strategy_id}>
+                  <td>{row.rank && row.rank <= 3 ? <span className="pill top">Топ {row.rank}</span> : "—"}</td>
+                  <td>{row.strategy_name}</td>
+                  <td>
+                    <div className="pass-cell">
+                      <div className="score-bar wide">
+                        <span style={{ width: `${Math.max(6, row.pass_percent)}%` }} />
+                      </div>
+                      <strong>{row.pass_percent}%</strong>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="svc-dots">
+                      {CHECK_SERVICES.map((group) => {
+                        const ok = serviceState(row.checks, group);
+                        return (
+                          <span key={group} className={`svc ${ok == null ? "" : ok ? "ok" : "fail"}`} title={group}>
+                            {group}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </td>
+                  <td>{row.avg_ping_ms != null ? `${row.avg_ping_ms} мс` : "—"}</td>
+                  <td>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        await api.start(row.strategy_id);
+                        props.toast(`Применена ${row.strategy_name}`);
+                      }}
+                    >
+                      Применить
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </section>
   );

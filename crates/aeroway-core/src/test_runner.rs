@@ -5,6 +5,8 @@ use crate::strategies::{LaunchContext, Strategy};
 use crate::targets::TestTarget;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +19,7 @@ use tokio::time::timeout;
 pub enum TestMode {
     Quick,
     Full,
+    Custom,
 }
 
 /// Запрос на запуск теста.
@@ -46,7 +49,23 @@ pub struct StrategyTestResult {
     pub ok_count: usize,
     pub fail_count: usize,
     pub avg_latency_ms: Option<u64>,
+    #[serde(default)]
+    pub pass_percent: u8,
+    #[serde(default)]
+    pub avg_ping_ms: Option<u64>,
+    #[serde(default)]
+    pub rank: Option<u8>,
     pub checks: Vec<TargetCheck>,
+}
+
+impl StrategyTestResult {
+    /// Пересчитывает процент прохода, средний пинг и оценку по проверкам.
+    pub fn refresh_metrics(&mut self) {
+        let total = self.ok_count + self.fail_count;
+        self.pass_percent = pass_percent(self.ok_count, total);
+        self.avg_ping_ms = average_ping(&self.checks).or(self.avg_latency_ms);
+        self.score = score_result(self.ok_count, self.fail_count, self.avg_ping_ms);
+    }
 }
 
 /// Живое состояние теста для интерфейса.
@@ -62,23 +81,65 @@ pub struct TestProgress {
     pub message: String,
 }
 
-/// Сортирует лучшие стратегии сверху: больше успешных проверок, затем меньшая задержка.
+/// Процент успешных проверок доменов и сервисов.
+pub fn pass_percent(ok: usize, total: usize) -> u8 {
+    (ok * 100)
+        .checked_div(total)
+        .unwrap_or(0)
+        .min(100) as u8
+}
+
+fn average_ping(checks: &[TargetCheck]) -> Option<u64> {
+    let pings: Vec<u64> = checks.iter().filter_map(|check| check.ping_ms).collect();
+    if pings.is_empty() {
+        None
+    } else {
+        Some(pings.iter().sum::<u64>() / pings.len() as u64)
+    }
+}
+
+/// Сортирует лучшие стратегии сверху: выше процент прохода, затем меньший пинг.
 pub fn sort_results(results: &mut [StrategyTestResult]) {
+    for row in results.iter_mut() {
+        row.refresh_metrics();
+    }
     results.sort_by(|a, b| {
-        b.score
-            .cmp(&a.score)
+        b.pass_percent
+            .cmp(&a.pass_percent)
             .then_with(|| {
-                a.avg_latency_ms
+                a.avg_ping_ms
                     .unwrap_or(u64::MAX)
-                    .cmp(&b.avg_latency_ms.unwrap_or(u64::MAX))
+                    .cmp(&b.avg_ping_ms.unwrap_or(u64::MAX))
             })
             .then_with(|| a.strategy_name.cmp(&b.strategy_name))
     });
+    for (index, row) in results.iter_mut().enumerate() {
+        row.rank = if index < 3 { Some((index + 1) as u8) } else { None };
+    }
 }
 
 pub fn score_result(ok: usize, fail: usize, avg_latency_ms: Option<u64>) -> i64 {
     let latency_penalty = avg_latency_ms.unwrap_or(5_000) as i64 / 50;
     (ok as i64) * 100 - (fail as i64) * 40 - latency_penalty
+}
+
+/// Сохраняет последние результаты теста рядом с настройками приложения.
+pub fn save_results(path: &Path, results: &[StrategyTestResult]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, serde_json::to_string_pretty(results)?)?;
+    Ok(())
+}
+
+/// Загружает последние результаты теста, если файл уже есть.
+pub fn load_results(path: &Path) -> Vec<StrategyTestResult> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut results: Vec<StrategyTestResult> = serde_json::from_str(&text).unwrap_or_default();
+    sort_results(&mut results);
+    results
 }
 
 /// Проверяет HTTPS/TLS цель и измеряет время ответа.
@@ -183,6 +244,16 @@ impl TestController {
         self.progress.lock().clone()
     }
 
+    pub fn restore(&self, mut results: Vec<StrategyTestResult>) {
+        sort_results(&mut results);
+        let mut progress = self.progress.lock();
+        progress.finished = !results.is_empty();
+        progress.results = results;
+        if progress.finished {
+            progress.message = "Показаны результаты последнего теста".into();
+        }
+    }
+
     pub fn request_cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
         let mut progress = self.progress.lock();
@@ -234,13 +305,16 @@ impl TestController {
 
             let start = bypass.start(&paths, strategy, &ctx, LaunchMode::Process);
             if start.is_err() && cfg!(windows) {
-                results.push(StrategyTestResult {
+                let mut failed = StrategyTestResult {
                     strategy_id: strategy.id.clone(),
                     strategy_name: strategy.name.clone(),
                     score: -1000,
                     ok_count: 0,
                     fail_count: targets.len(),
                     avg_latency_ms: None,
+                    pass_percent: 0,
+                    avg_ping_ms: None,
+                    rank: None,
                     checks: vec![TargetCheck {
                         key: "winws2".into(),
                         group: "Система".into(),
@@ -249,7 +323,9 @@ impl TestController {
                         ping_ms: None,
                         detail: "не удалось запустить winws2".into(),
                     }],
-                });
+                };
+                failed.refresh_metrics();
+                results.push(failed);
                 continue;
             }
 
@@ -265,15 +341,19 @@ impl TestController {
             } else {
                 Some(latencies.iter().sum::<u64>() / latencies.len() as u64)
             };
-            let row = StrategyTestResult {
+            let mut row = StrategyTestResult {
                 strategy_id: strategy.id.clone(),
                 strategy_name: strategy.name.clone(),
                 score: score_result(ok_count, fail_count, avg),
                 ok_count,
                 fail_count,
                 avg_latency_ms: avg,
+                pass_percent: 0,
+                avg_ping_ms: None,
+                rank: None,
                 checks,
             };
+            row.refresh_metrics();
             results.push(row.clone());
             let mut progress = self.progress.lock();
             progress.results = results.clone();

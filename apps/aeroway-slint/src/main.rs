@@ -19,19 +19,65 @@ fn matches_query(name: &str, description: &str, query: &str) -> bool {
     format!("{name} {description}").to_lowercase().contains(&q)
 }
 
+fn format_uptime(secs: u64) -> String {
+    let hours = secs / 3600;
+    let minutes = (secs % 3600) / 60;
+    let seconds = secs % 60;
+    format!("{hours:02}:{minutes:02}:{seconds:02}")
+}
+
+fn badge_for(personal: bool, result: Option<&aeroway_core::test_runner::StrategyTestResult>) -> String {
+    if let Some(result) = result {
+        if let Some(rank) = result.rank.filter(|rank| *rank <= 3) {
+            return format!("Топ {rank} · {}%", result.pass_percent);
+        }
+        return match result.avg_ping_ms {
+            Some(ping) => format!("{}% · {ping} мс", result.pass_percent),
+            None => format!("{}%", result.pass_percent),
+        };
+    }
+    if personal {
+        "Авторская".into()
+    } else {
+        String::new()
+    }
+}
+
+fn summary_for(result: Option<&aeroway_core::test_runner::StrategyTestResult>) -> String {
+    match result {
+        Some(result) => {
+            let ping = result
+                .avg_ping_ms
+                .map(|ms| format!("{ms} мс"))
+                .unwrap_or_else(|| "пинг —".into());
+            if let Some(rank) = result.rank.filter(|rank| *rank <= 3) {
+                format!("Топ {rank} · {}% · {ping}", result.pass_percent)
+            } else {
+                format!("{}% · {ping}", result.pass_percent)
+            }
+        }
+        None => "Не тестировалась".into(),
+    }
+}
+
 fn to_strategy_items(engine: &Engine, selected_for_test: &[String]) -> Vec<StrategyItem> {
     engine
         .snapshot()
         .map(|snap| {
             snap.strategies
                 .into_iter()
-                .map(|s| StrategyItem {
-                    id: s.id.clone().into(),
-                    name: s.name.into(),
-                    description: s.description.into(),
-                    personal: s.personal,
-                    recommended: s.recommended,
-                    selected_for_test: selected_for_test.iter().any(|id| id == &s.id),
+                .map(|s| {
+                    let result = snap.test.results.iter().find(|row| row.strategy_id == s.id);
+                    StrategyItem {
+                        id: s.id.clone().into(),
+                        name: s.name.into(),
+                        description: s.description.into(),
+                        personal: s.personal,
+                        selected_for_test: selected_for_test.iter().any(|id| id == &s.id),
+                        badge: badge_for(s.personal, result).into(),
+                        summary: summary_for(result).into(),
+                        rank: result.and_then(|row| row.rank).unwrap_or(0) as i32,
+                    }
                 })
                 .collect()
         })
@@ -71,16 +117,22 @@ fn format_diagnostics(report: &aeroway_core::diagnostics::DiagnosticReport) -> S
 fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
     if let Ok(snap) = engine.snapshot() {
         ui.set_running(snap.bypass.running);
+        ui.set_test_running(snap.test.running);
+        let connect_status = if snap.bypass.running {
+            format!(
+                "Подключено · {}",
+                format_uptime(snap.bypass.uptime_secs.unwrap_or(0))
+            )
+        } else {
+            "Отключено".into()
+        };
+        ui.set_connect_status(connect_status.into());
         ui.set_status_text(
             if snap.bypass.running {
-                format!(
-                    "Работает — {}",
-                    snap.bypass.strategy_name.clone().unwrap_or_default()
-                )
+                "Подключено".into()
             } else {
-                "Остановлен".into()
-            }
-            .into(),
+                "Отключено".into()
+            },
         );
         ui.set_version_text(format!("v{} · winws2", snap.version).into());
         ui.set_autostart(snap.settings.autostart);
@@ -95,18 +147,12 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
         });
         let items = to_strategy_items(engine, selected_for_test);
         let filter = ui.get_filter_mode();
-        let home_query = ui.get_home_query();
         let strategy_query = ui.get_strategy_query();
         let test_query = ui.get_test_query();
-        let home = items
-            .iter()
-            .filter(|item| matches_query(item.name.as_str(), item.description.as_str(), home_query.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
         let visible = items
             .iter()
             .filter(|item| match filter {
-                1 => item.recommended,
+                1 => item.rank > 0 && item.rank <= 3,
                 2 => item.personal,
                 _ => true,
             })
@@ -124,10 +170,13 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             .filter(|item| matches_query(item.name.as_str(), item.description.as_str(), test_query.as_str()))
             .cloned()
             .collect::<Vec<_>>();
+        if let Some(selected) = items.iter().find(|item| item.id == ui.get_selected_id()) {
+            ui.set_selected_badge(selected.badge.clone());
+            ui.set_selected_summary(selected.summary.clone());
+        }
         ui.set_strategy_count(items.len() as i32);
         ui.set_selected_count(selected_for_test.len() as i32);
         ui.set_strategies(ModelRc::new(VecModel::from(items)));
-        ui.set_home_strategies(ModelRc::new(VecModel::from(home)));
         ui.set_visible_strategies(ModelRc::new(VecModel::from(visible)));
         ui.set_test_strategies(ModelRc::new(VecModel::from(test_items)));
         if let Some(name) = snap.bypass.strategy_name.clone() {
@@ -146,32 +195,40 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             .results
             .into_iter()
             .map(|row| {
-                let badges = row
-                    .checks
-                    .iter()
-                    .map(|c| format!("{}:{}", c.group, if c.ok { "OK" } else { "нет" }))
-                    .collect::<Vec<_>>()
-                    .join("  ");
-                let checks = row
-                    .checks
-                    .iter()
-                    .map(|c| CheckBadge {
-                        label: format!("{} {}", c.group, if c.ok { "OK" } else { "нет" }).into(),
-                        ok: c.ok,
+                let mut groups = Vec::new();
+                for check in &row.checks {
+                    if !groups.iter().any(|(group, _): &(String, bool)| group == &check.group) {
+                        let ok = row
+                            .checks
+                            .iter()
+                            .filter(|item| item.group == check.group)
+                            .all(|item| item.ok);
+                        groups.push((check.group.clone(), ok));
+                    }
+                }
+                let checks = groups
+                    .into_iter()
+                    .map(|(group, ok)| CheckBadge {
+                        label: group.into(),
+                        ok,
                     })
                     .collect::<Vec<_>>();
-                let score_ratio = ((row.score.max(0) as f32) / 400.0).clamp(0.08, 1.0);
                 ResultItem {
                     id: row.strategy_id.into(),
                     name: row.strategy_name.into(),
-                    badges: badges.into(),
+                    place: row
+                        .rank
+                        .filter(|rank| *rank <= 3)
+                        .map(|rank| format!("Топ {rank}"))
+                        .unwrap_or_else(|| "—".into())
+                        .into(),
+                    pass: format!("{}%", row.pass_percent).into(),
+                    pass_ratio: (row.pass_percent as f32 / 100.0).clamp(0.06, 1.0),
                     ping: row
-                        .avg_latency_ms
+                        .avg_ping_ms
                         .map(|ms| format!("{ms} мс"))
                         .unwrap_or_else(|| "—".into())
                         .into(),
-                    score: row.score.to_string().into(),
-                    score_ratio,
                     checks: ModelRc::new(VecModel::from(checks)),
                 }
             })
@@ -418,25 +475,6 @@ fn main() -> anyhow::Result<()> {
         }
     });
 
-    ui.on_select_popular_test({
-        let ui = ui.as_weak();
-        let engine = engine.clone();
-        let selected_for_test = selected_for_test.clone();
-        move || {
-            if let Ok(snap) = engine.snapshot() {
-                *selected_for_test.borrow_mut() = snap
-                    .strategies
-                    .into_iter()
-                    .filter(|s| s.recommended || s.personal)
-                    .map(|s| s.id)
-                    .collect();
-            }
-            if let Some(ui) = ui.upgrade() {
-                refresh(&ui, &engine, &selected_for_test.borrow());
-            }
-        }
-    });
-
     ui.on_clear_test({
         let ui = ui.as_weak();
         let engine = engine.clone();
@@ -492,13 +530,19 @@ fn main() -> anyhow::Result<()> {
             let ui_weak = ui.clone();
             let ids = selected_for_test.borrow().clone();
             let request = TestRequest {
-                mode: if mode == "full" {
-                    TestMode::Full
-                } else {
-                    TestMode::Quick
+                mode: match mode.as_str() {
+                    "full" => TestMode::Full,
+                    "custom" => TestMode::Custom,
+                    _ => TestMode::Quick,
                 },
-                strategy_ids: ids.clone(),
+                strategy_ids: if mode == "custom" { ids.clone() } else { Vec::new() },
             };
+            if mode == "custom" && request.strategy_ids.is_empty() {
+                if let Some(ui) = ui_weak.upgrade() {
+                    toast(&ui, "Выберите хотя бы одну стратегию");
+                }
+                return;
+            }
             if let Some(ui) = ui_weak.upgrade() {
                 toast(&ui, "Тест запущен");
                 ui.set_test_message("Тест запущен".into());

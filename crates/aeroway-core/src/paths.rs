@@ -16,6 +16,7 @@ pub struct AerowayPaths {
     pub windivert_dir: PathBuf,
     pub strategies_json: PathBuf,
     pub settings_json: PathBuf,
+    pub test_results_json: PathBuf,
 }
 
 impl AerowayPaths {
@@ -59,6 +60,7 @@ impl AerowayPaths {
             lua_dir: engine_dir.join("lua"),
             utils_dir: engine_dir.join("utils"),
             settings_json: data_dir.join("settings.json"),
+            test_results_json: data_dir.join("test_results.json"),
             install_dir,
             data_dir,
             engine_dir,

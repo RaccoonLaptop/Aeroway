@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Режим запуска winws2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +25,7 @@ pub struct BypassStatus {
     pub strategy_name: Option<String>,
     pub mode: LaunchMode,
     pub pid: Option<u32>,
+    pub uptime_secs: Option<u64>,
 }
 
 struct Inner {
@@ -32,6 +33,7 @@ struct Inner {
     strategy_id: Option<String>,
     strategy_name: Option<String>,
     mode: LaunchMode,
+    started_at: Option<Instant>,
 }
 
 /// Управляет процессом или службой winws2.
@@ -54,6 +56,7 @@ impl BypassController {
                 strategy_id: None,
                 strategy_name: None,
                 mode: LaunchMode::Process,
+                started_at: None,
             })),
         }
     }
@@ -66,18 +69,25 @@ impl BypassController {
                     inner.child = None;
                     inner.strategy_id = None;
                     inner.strategy_name = None;
+                    inner.started_at = None;
                 }
                 Ok(None) => {}
                 Err(_) => {}
             }
         }
         let service_running = service_is_running();
+        let running = inner.child.is_some() || service_running || inner.started_at.is_some();
         BypassStatus {
-            running: inner.child.is_some() || service_running,
+            running,
             strategy_id: inner.strategy_id.clone(),
             strategy_name: inner.strategy_name.clone(),
             mode: inner.mode,
             pid: inner.child.as_ref().map(|c| c.id()),
+            uptime_secs: if running {
+                inner.started_at.map(|started| started.elapsed().as_secs())
+            } else {
+                None
+            },
         }
     }
 
@@ -126,6 +136,7 @@ impl BypassController {
             inner.strategy_id = Some(strategy.id.clone());
             inner.strategy_name = Some(strategy.name.clone());
             inner.mode = LaunchMode::Process;
+            inner.started_at = Some(Instant::now());
             return Ok(());
         }
         let child = cmd.spawn().map_err(|e| {
@@ -137,6 +148,7 @@ impl BypassController {
         inner.strategy_id = Some(strategy.id.clone());
         inner.strategy_name = Some(strategy.name.clone());
         inner.mode = LaunchMode::Process;
+        inner.started_at = Some(Instant::now());
         Ok(())
     }
 
@@ -176,6 +188,7 @@ impl BypassController {
             inner.strategy_id = Some(strategy.id.clone());
             inner.strategy_name = Some(strategy.name.clone());
             inner.mode = LaunchMode::Service;
+            inner.started_at = Some(Instant::now());
             return Ok(());
         }
         if !create.map(|s| s.success()).unwrap_or(false) {
@@ -189,6 +202,7 @@ impl BypassController {
         inner.strategy_id = Some(strategy.id.clone());
         inner.strategy_name = Some(strategy.name.clone());
         inner.mode = LaunchMode::Service;
+        inner.started_at = Some(Instant::now());
         Ok(())
     }
 
@@ -205,6 +219,7 @@ impl BypassController {
         let mut inner = self.inner.lock();
         inner.strategy_id = None;
         inner.strategy_name = None;
+        inner.started_at = None;
         Ok(())
     }
 }

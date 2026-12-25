@@ -2,7 +2,11 @@ use aeroway_core::bypass::BypassController;
 use aeroway_core::game_filter::{self, GameFilterState};
 use aeroway_core::paths::AerowayPaths;
 use aeroway_core::test_runner::{TestController, TestMode, TestRequest};
-use aeroway_core::strategies::{expand_args, LaunchContext, StrategyCatalog};
+use aeroway_core::engine::Engine;
+use aeroway_core::strategies::{
+    expand_args, load_user_strategies, merge_catalog, validate_strategy_fields, LaunchContext,
+    StrategyCatalog,
+};
 use aeroway_core::targets::parse_targets;
 use aeroway_core::test_runner::{score_result, sort_results, StrategyTestResult, TargetCheck};
 use aeroway_core::update::{is_newer, UpdateManifest};
@@ -368,4 +372,118 @@ fn game_filter_roundtrip() {
     assert_eq!(read.mode, "tcp");
     assert_eq!(read.resolved_tcp(), "1024-65535");
     assert_eq!(read.resolved_udp(), "12");
+}
+
+fn isolated_paths() -> (tempfile::TempDir, AerowayPaths) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = AerowayPaths::from_install_dir(repo_root()).unwrap();
+    paths.data_dir = dir.path().to_path_buf();
+    paths.utils_dir = paths.data_dir.clone();
+    paths.user_strategies_json = dir.path().join("user_strategies.json");
+    paths.settings_json = dir.path().join("settings.json");
+    paths.test_results_json = dir.path().join("test_results.json");
+    (dir, paths)
+}
+
+#[test]
+fn user_strategy_validation_rejects_empty_and_legacy_syntax() {
+    assert!(validate_strategy_fields("", &["--new".into()]).is_err());
+    assert!(validate_strategy_fields("Моя", &[]).is_err());
+    assert!(validate_strategy_fields("Моя", &["winws.exe".into()]).is_err());
+    assert!(validate_strategy_fields("Моя", &["--dpi-desync=fake".into()]).is_err());
+    assert!(validate_strategy_fields("Моя", &["--new".into()]).is_ok());
+}
+
+#[test]
+fn merge_keeps_builtin_and_adds_user_override() {
+    let builtin = catalog();
+    assert!(!builtin.get("niko-alt11").unwrap().editable);
+    let user = vec![aeroway_core::Strategy {
+        id: "niko-alt11".into(),
+        name: "Niko_ALT11 правка".into(),
+        description: "переопределение".into(),
+        tags: vec!["личная".into()],
+        recommended: false,
+        personal: true,
+        editable: true,
+        engine: "winws2".into(),
+        source: "user".into(),
+        args: vec!["--new".into(), "{youtube_ws_options}".into()],
+    }, aeroway_core::Strategy {
+        id: "user-demo".into(),
+        name: "Демо".into(),
+        description: "личная".into(),
+        tags: vec![],
+        recommended: false,
+        personal: false,
+        editable: false,
+        engine: "winws2".into(),
+        source: "user".into(),
+        args: vec!["--new".into()],
+    }];
+    let merged = merge_catalog(builtin, user);
+    assert_eq!(merged.strategies.len(), 26);
+    let niko = merged.get("niko-alt11").unwrap();
+    assert!(niko.editable);
+    assert_eq!(niko.name, "Niko_ALT11 правка");
+    let demo = merged.get("user-demo").unwrap();
+    assert!(demo.personal);
+    assert!(demo.editable);
+}
+
+#[test]
+fn save_update_duplicate_and_delete_user_strategy() {
+    let (_dir, paths) = isolated_paths();
+    let engine = Engine::load_from(paths.clone()).unwrap();
+    let created = engine
+        .save_user_strategy(
+            None,
+            "Домашняя".into(),
+            "проверка".into(),
+            vec!["--new".into(), "{youtube_ws_options}".into()],
+        )
+        .unwrap();
+    assert!(created.editable);
+    assert!(created.id.starts_with("user-"));
+    let stored = load_user_strategies(&paths.user_strategies_json).unwrap();
+    assert_eq!(stored.len(), 1);
+
+    let updated = engine
+        .save_user_strategy(
+            Some(created.id.clone()),
+            "Домашняя 2".into(),
+            "обновлено".into(),
+            vec!["--new".into(), "--wf-tcp-out=443".into()],
+        )
+        .unwrap();
+    assert_eq!(updated.name, "Домашняя 2");
+    assert_eq!(
+        engine.snapshot().unwrap().strategies.iter().find(|item| item.id == created.id).unwrap().description,
+        "обновлено"
+    );
+
+    let copy = engine.duplicate_strategy("general", "general копия").unwrap();
+    assert_ne!(copy.id, "general");
+    assert!(copy.editable);
+    assert_eq!(copy.args, catalog().get("general").unwrap().args);
+
+    engine.delete_user_strategy(&created.id).unwrap();
+    engine.delete_user_strategy(&copy.id).unwrap();
+    assert!(load_user_strategies(&paths.user_strategies_json).unwrap().is_empty());
+    assert!(engine.delete_user_strategy("general").is_err());
+}
+
+#[test]
+fn deleting_selected_user_strategy_falls_back_to_niko() {
+    let (_dir, paths) = isolated_paths();
+    let engine = Engine::load_from(paths.clone()).unwrap();
+    let created = engine
+        .save_user_strategy(None, "Временная".into(), "".into(), vec!["--new".into()])
+        .unwrap();
+    let mut settings = aeroway_core::settings::AppSettings::load(&paths.settings_json);
+    settings.last_strategy = created.id.clone();
+    settings.save(&paths.settings_json).unwrap();
+    let engine = Engine::load_from(paths.clone()).unwrap();
+    engine.delete_user_strategy(&created.id).unwrap();
+    assert_eq!(engine.snapshot().unwrap().settings.last_strategy, "niko-alt11");
 }

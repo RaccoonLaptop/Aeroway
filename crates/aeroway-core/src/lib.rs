@@ -24,7 +24,7 @@ pub mod youtube_ws;
 pub use engine::{AppSnapshot, Engine};
 pub use net_flow::NetSpeed;
 pub use error::{AerowayError, Result};
-pub use strategies::{Strategy, StrategyCatalog};
+pub use strategies::{Strategy, StrategyCatalog, UserStrategyFile};
 pub use test_runner::{sort_results, TestMode, TestProgress, TestRequest};
 pub use update::UpdateManifest;
 pub use youtube_ws::YoutubeWsMode;

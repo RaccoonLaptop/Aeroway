@@ -8,7 +8,10 @@ use crate::lists::{self, ListFileInfo};
 use crate::net_flow::{NetFlow, NetSpeed};
 use crate::paths::AerowayPaths;
 use crate::settings::AppSettings;
-use crate::strategies::{LaunchContext, Strategy, StrategyCatalog};
+use crate::strategies::{
+    allocate_strategy_id, clean_args, load_user_strategies, save_user_strategies,
+    validate_strategy_fields, LaunchContext, Strategy, StrategyCatalog,
+};
 use crate::targets::{self, TestTarget};
 use crate::test_runner::{self, TestController, TestMode, TestProgress, TestRequest};
 use crate::update::{self, UpdateManifest};
@@ -60,7 +63,7 @@ impl Engine {
 
     pub fn load_from(paths: AerowayPaths) -> Result<Self> {
         paths.ensure_layout()?;
-        let catalog = StrategyCatalog::load(&paths.strategies_json)?;
+        let catalog = StrategyCatalog::load_merged(&paths.strategies_json, &paths.user_strategies_json)?;
         let mut settings = AppSettings::load(&paths.settings_json);
         settings.youtube_ws = youtube_ws::read_mode(&paths.utils_dir);
         if settings.last_strategy.is_empty() {
@@ -283,6 +286,103 @@ impl Engine {
 
     pub fn paths(&self) -> AerowayPaths {
         self.inner.lock().paths.clone()
+    }
+
+    /// Создаёт или обновляет пользовательскую стратегию.
+    pub fn save_user_strategy(
+        &self,
+        id: Option<String>,
+        name: String,
+        description: String,
+        args: Vec<String>,
+    ) -> Result<Strategy> {
+        validate_strategy_fields(&name, &args)?;
+        let args = clean_args(&args);
+        let mut inner = self.inner.lock();
+        let mut user = load_user_strategies(&inner.paths.user_strategies_json)?;
+        let builtin = StrategyCatalog::load(&inner.paths.strategies_json)?;
+        let strategy_id = match id.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+            Some(existing) => {
+                let known_user = user.iter().any(|item| item.id == existing);
+                let known_builtin = builtin.strategies.iter().any(|item| item.id == existing);
+                if !known_user && !known_builtin {
+                    return Err(AerowayError::UnknownStrategy(existing.to_string()));
+                }
+                existing.to_string()
+            }
+            None => {
+                let taken: Vec<String> = builtin
+                    .strategies
+                    .iter()
+                    .chain(user.iter())
+                    .map(|item| item.id.clone())
+                    .collect();
+                allocate_strategy_id(&name, &taken)
+            }
+        };
+        if id.is_none()
+            && (user.iter().any(|item| item.id == strategy_id)
+                || builtin.strategies.iter().any(|item| item.id == strategy_id))
+        {
+            return Err(AerowayError::msg("стратегия с таким идентификатором уже есть"));
+        }
+        let strategy = Strategy {
+            id: strategy_id.clone(),
+            name: name.trim().to_string(),
+            description: description.trim().to_string(),
+            tags: vec!["личная".into()],
+            recommended: false,
+            personal: true,
+            editable: true,
+            engine: "winws2".into(),
+            source: "user".into(),
+            args,
+        };
+        if let Some(existing) = user.iter_mut().find(|item| item.id == strategy_id) {
+            *existing = strategy.clone();
+        } else {
+            user.push(strategy.clone());
+        }
+        save_user_strategies(&inner.paths.user_strategies_json, &user)?;
+        inner.catalog = StrategyCatalog::load_merged(&inner.paths.strategies_json, &inner.paths.user_strategies_json)?;
+        Ok(strategy)
+    }
+
+    /// Создаёт редактируемую копию любой стратегии.
+    pub fn duplicate_strategy(&self, source_id: &str, new_name: &str) -> Result<Strategy> {
+        let inner = self.inner.lock();
+        let source = inner.catalog.get(source_id)?.clone();
+        drop(inner);
+        let name = if new_name.trim().is_empty() {
+            format!("{} (копия)", source.name)
+        } else {
+            new_name.trim().to_string()
+        };
+        self.save_user_strategy(None, name, source.description, source.args)
+    }
+
+    /// Удаляет пользовательскую стратегию или снимает переопределение встроенной.
+    pub fn delete_user_strategy(&self, id: &str) -> Result<()> {
+        let mut inner = self.inner.lock();
+        let mut user = load_user_strategies(&inner.paths.user_strategies_json)?;
+        let before = user.len();
+        user.retain(|item| item.id != id);
+        if user.len() == before {
+            return Err(AerowayError::msg("удалить можно только пользовательскую стратегию"));
+        }
+        save_user_strategies(&inner.paths.user_strategies_json, &user)?;
+        inner.catalog = StrategyCatalog::load_merged(&inner.paths.strategies_json, &inner.paths.user_strategies_json)?;
+        if inner.settings.last_strategy == id && inner.catalog.get(id).is_err() {
+            inner.settings.last_strategy = inner
+                .catalog
+                .get("niko-alt11")
+                .ok()
+                .map(|item| item.id.clone())
+                .or_else(|| inner.catalog.strategies.first().map(|item| item.id.clone()))
+                .unwrap_or_else(|| "niko-alt11".into());
+            inner.settings.save(&inner.paths.settings_json)?;
+        }
+        Ok(())
     }
 }
 

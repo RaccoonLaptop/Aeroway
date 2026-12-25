@@ -5,6 +5,8 @@ export type Strategy = {
   tags: string[];
   recommended: boolean;
   personal: boolean;
+  editable?: boolean;
+  args?: string[];
 };
 
 export type BypassStatus = {
@@ -90,10 +92,12 @@ async function loadMockStrategies(): Promise<Strategy[]> {
   }
   const response = await fetch("/strategies.json");
   const catalog = (await response.json()) as { strategies: Strategy[] };
-  mockStrategies = [...catalog.strategies].sort((a, b) => {
-    if (a.personal !== b.personal) return a.personal ? -1 : 1;
-    return a.name.localeCompare(b.name, "ru", { numeric: true });
-  });
+  mockStrategies = [...catalog.strategies]
+    .map((strategy) => ({ ...strategy, editable: false }))
+    .sort((a, b) => {
+      if (a.personal !== b.personal) return a.personal ? -1 : 1;
+      return a.name.localeCompare(b.name, "ru", { numeric: true });
+    });
   strategiesLoaded = true;
   mockSnap.strategies = mockStrategies;
   return mockStrategies;
@@ -207,6 +211,46 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
       return "domain.example.abc\n" as T;
     case "write_list":
       return undefined as T;
+    case "save_user_strategy": {
+      const name = String(args?.name ?? "").trim();
+      const description = String(args?.description ?? "").trim();
+      const nextArgs = ((args?.args as string[]) ?? []).map((item) => item.trim()).filter(Boolean);
+      if (!name) throw new Error("укажите название стратегии");
+      if (nextArgs.length === 0) throw new Error("добавьте хотя бы один аргумент winws2");
+      const id = String(args?.id ?? "").trim() || `user-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "strategy"}`;
+      const strategy: Strategy = {
+        id,
+        name,
+        description,
+        tags: ["личная"],
+        recommended: false,
+        personal: true,
+        editable: true,
+        args: nextArgs,
+      };
+      mockSnap.strategies = [strategy, ...mockSnap.strategies.filter((item) => item.id !== id)];
+      mockStrategies = mockSnap.strategies;
+      return structuredClone(strategy) as T;
+    }
+    case "duplicate_strategy": {
+      const source = mockSnap.strategies.find((item) => item.id === String(args?.sourceId ?? args?.source_id ?? ""));
+      if (!source) throw new Error("стратегия не найдена");
+      const name = String(args?.newName ?? args?.new_name ?? `${source.name} (копия)`);
+      return mockInvoke<T>("save_user_strategy", {
+        name,
+        description: source.description,
+        args: source.args ?? [],
+      });
+    }
+    case "delete_user_strategy": {
+      const id = String(args?.id ?? "");
+      const current = mockSnap.strategies.find((item) => item.id === id);
+      if (!current?.editable) throw new Error("удалить можно только пользовательскую стратегию");
+      mockSnap.strategies = mockSnap.strategies.filter((item) => item.id !== id);
+      mockStrategies = mockSnap.strategies;
+      if (mockSnap.settings.last_strategy === id) mockSnap.settings.last_strategy = "niko-alt11";
+      return undefined as T;
+    }
     case "diagnostics":
       return {
         elevated: true,
@@ -298,6 +342,11 @@ export const api = {
   readList: (name: string) => invoke<string>("read_list", { name }),
   writeList: (name: string, contents: string) => invoke<void>("write_list", { name, contents }),
   diagnostics: () => invoke<Record<string, unknown>>("diagnostics"),
+  saveUserStrategy: (payload: { id?: string | null; name: string; description: string; args: string[] }) =>
+    invoke<Strategy>("save_user_strategy", payload),
+  duplicateStrategy: (sourceId: string, newName: string) =>
+    invoke<Strategy>("duplicate_strategy", { sourceId, newName }),
+  deleteUserStrategy: (id: string) => invoke<void>("delete_user_strategy", { id }),
   testProgress: () => invoke<TestProgress>("test_progress"),
   cancelTest: () => invoke<void>("cancel_test"),
   runTest: (mode: TestMode, strategyIds: string[]) =>

@@ -15,6 +15,7 @@ pub struct AerowayPaths {
     pub utils_dir: PathBuf,
     pub windivert_dir: PathBuf,
     pub strategies_json: PathBuf,
+    pub user_strategies_json: PathBuf,
     pub settings_json: PathBuf,
     pub test_results_json: PathBuf,
 }
@@ -65,6 +66,7 @@ impl AerowayPaths {
             lists_dir,
             lua_dir: engine_dir.join("lua"),
             utils_dir: data_dir.clone(),
+            user_strategies_json: data_dir.join("user_strategies.json"),
             settings_json: data_dir.join("settings.json"),
             test_results_json: data_dir.join("test_results.json"),
             install_dir,

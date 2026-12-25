@@ -6,6 +6,8 @@ import {
   Home,
   Layers,
   Power,
+  Pencil,
+  Plus,
   Search,
   Send,
   Settings,
@@ -246,6 +248,8 @@ export default function App() {
                   toast("Стратегия применена");
                   await refresh();
                 }}
+                onRefresh={refresh}
+                toast={toast}
               />
             )}
             {page === "test" && snap && (
@@ -329,6 +333,26 @@ function HomePage(props: {
   );
 }
 
+const NEW_STRATEGY_ARGS = [
+  "--wf-tcp-out=80,443,{game_filter_tcp}",
+  "--wf-udp-out=443,{game_filter_udp}",
+  "{youtube_ws_options}",
+  "--lua-init=@{lua}/zapret-lib.lua",
+  "--lua-init=@{lua}/zapret-antidpi.lua",
+  "{youtube_ws_profile}",
+].join("\n");
+
+const PLACEHOLDER_HINT =
+  "Плейсхолдеры: {bin}, {lists}, {lua}, {game_filter_tcp}, {game_filter_udp}, {youtube_ws_options}, {youtube_ws_profile}";
+
+type EditorState = {
+  mode: "create" | "edit" | "view";
+  id: string | null;
+  name: string;
+  description: string;
+  argsText: string;
+};
+
 function StrategiesPage(props: {
   strategies: Strategy[];
   results: StrategyTestResult[];
@@ -336,9 +360,13 @@ function StrategiesPage(props: {
   activeId: string | null;
   onSelect: (id: string) => void;
   onApply: (id: string) => void;
+  onRefresh: () => Promise<void>;
+  toast: (text: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const visible = props.strategies.filter((strategy) => {
     if (filter === "personal" && !strategy.personal) return false;
     if (filter === "top") {
@@ -347,6 +375,92 @@ function StrategiesPage(props: {
     }
     return matchesQuery(strategy, query);
   });
+
+  const openCreate = () => {
+    setConfirmDelete(false);
+    setEditor({
+      mode: "create",
+      id: null,
+      name: "",
+      description: "",
+      argsText: NEW_STRATEGY_ARGS,
+    });
+  };
+
+  const openStrategy = (strategy: Strategy) => {
+    setConfirmDelete(false);
+    setEditor({
+      mode: strategy.editable ? "edit" : "view",
+      id: strategy.id,
+      name: strategy.name,
+      description: strategy.description,
+      argsText: (strategy.args ?? []).join("\n"),
+    });
+  };
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("editor");
+    if (!requested) return;
+    if (requested === "new") {
+      openCreate();
+      return;
+    }
+    const strategy = props.strategies.find((item) => item.id === requested);
+    if (strategy) openStrategy(strategy);
+  }, [props.strategies]);
+
+  const saveEditor = async () => {
+    if (!editor || editor.mode === "view") return;
+    try {
+      await api.saveUserStrategy({
+        id: editor.mode === "edit" ? editor.id : null,
+        name: editor.name,
+        description: editor.description,
+        args: editor.argsText.split("\n"),
+      });
+      props.toast("Стратегия сохранена");
+      setEditor(null);
+      await props.onRefresh();
+    } catch (err) {
+      props.toast(String(err));
+    }
+  };
+
+  const copyAsPersonal = async () => {
+    if (!editor?.id) return;
+    try {
+      const copy = await api.duplicateStrategy(editor.id, `${editor.name} (копия)`);
+      props.toast("Создана личная копия");
+      await props.onRefresh();
+      setEditor({
+        mode: "edit",
+        id: copy.id,
+        name: copy.name,
+        description: copy.description,
+        argsText: (copy.args ?? []).join("\n"),
+      });
+    } catch (err) {
+      props.toast(String(err));
+    }
+  };
+
+  const deleteEditor = async () => {
+    if (!editor?.id) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    try {
+      await api.deleteUserStrategy(editor.id);
+      props.toast("Стратегия удалена");
+      setEditor(null);
+      setConfirmDelete(false);
+      await props.onRefresh();
+    } catch (err) {
+      props.toast(String(err));
+    }
+  };
+
   return (
     <section className="fill-page">
       <h2 className="page-title">Стратегии</h2>
@@ -356,20 +470,26 @@ function StrategiesPage(props: {
           <Search size={16} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по названию или описанию" />
         </div>
-        <div className="segment">
-          <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
-            Все ({props.strategies.length})
-          </button>
-          <button className={filter === "top" ? "on" : ""} onClick={() => setFilter("top")}>
-            Топ-3
-          </button>
-          <button className={filter === "personal" ? "on" : ""} onClick={() => setFilter("personal")}>
-            Личные
+        <div className="toolbar-actions">
+          <div className="segment">
+            <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
+              Все ({props.strategies.length})
+            </button>
+            <button className={filter === "top" ? "on" : ""} onClick={() => setFilter("top")}>
+              Топ-3
+            </button>
+            <button className={filter === "personal" ? "on" : ""} onClick={() => setFilter("personal")}>
+              Личные
+            </button>
+          </div>
+          <button className="btn" onClick={openCreate}>
+            <Plus size={16} />
+            Новая стратегия
           </button>
         </div>
       </div>
       <div className="cards-scroll">
-        <div className="grid two">
+        <div className="grid strategy-grid">
           {visible.map((strategy) => {
             const result = resultFor(props.results, strategy.id);
             return (
@@ -388,15 +508,91 @@ function StrategiesPage(props: {
                       ? `${result.pass_percent}% · ${result.avg_ping_ms != null ? `${result.avg_ping_ms} мс` : "пинг —"}`
                       : "Не тестировалась"}
                   </span>
-                  <button className="btn" onClick={() => props.onApply(strategy.id)}>
-                    Применить
-                  </button>
+                  <div className="card-actions">
+                    <button
+                      className="icon-btn"
+                      title={strategy.editable ? "Редактор" : "Просмотр"}
+                      onClick={() => openStrategy(strategy)}
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button className="btn" onClick={() => props.onApply(strategy.id)}>
+                      Применить
+                    </button>
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
       </div>
+      <AnimatePresence>
+        {editor && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setEditor(null)}
+          >
+            <motion.div
+              className="strategy-editor"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.18 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h3>{editor.mode === "create" ? "Новая стратегия" : editor.mode === "edit" ? "Редактор стратегии" : "Просмотр стратегии"}</h3>
+              <label>
+                Название
+                <input
+                  value={editor.name}
+                  disabled={editor.mode === "view"}
+                  onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+                />
+              </label>
+              <label>
+                Описание
+                <input
+                  value={editor.description}
+                  disabled={editor.mode === "view"}
+                  onChange={(e) => setEditor({ ...editor, description: e.target.value })}
+                />
+              </label>
+              <label>
+                Аргументы winws2
+                <textarea
+                  className="mono strategy-args"
+                  value={editor.argsText}
+                  disabled={editor.mode === "view"}
+                  onChange={(e) => setEditor({ ...editor, argsText: e.target.value })}
+                />
+              </label>
+              <p className="muted placeholder-hint">{PLACEHOLDER_HINT}</p>
+              <div className="editor-actions">
+                {editor.mode === "view" ? (
+                  <button className="btn" onClick={() => void copyAsPersonal()}>
+                    Скопировать как личную
+                  </button>
+                ) : (
+                  <button className="btn" onClick={() => void saveEditor()}>
+                    Сохранить
+                  </button>
+                )}
+                {editor.mode === "edit" && (
+                  <button className="btn danger" onClick={() => void deleteEditor()}>
+                    {confirmDelete ? "Точно удалить?" : "Удалить"}
+                  </button>
+                )}
+                <button className="btn secondary" onClick={() => setEditor(null)}>
+                  Отмена
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

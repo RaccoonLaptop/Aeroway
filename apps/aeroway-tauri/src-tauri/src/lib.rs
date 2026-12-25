@@ -1,6 +1,7 @@
 use aeroway_core::bypass::BypassStatus;
 use aeroway_core::diagnostics::DiagnosticReport;
 use aeroway_core::engine::{AppSnapshot, Engine};
+use aeroway_core::strategies::Strategy;
 use aeroway_core::game_filter::GameFilterState;
 use aeroway_core::test_runner::{TestProgress, TestRequest};
 use aeroway_core::update::UpdateManifest;
@@ -78,6 +79,37 @@ fn write_list(state: tauri::State<Arc<AppState>>, name: String, contents: String
 #[tauri::command]
 fn diagnostics(state: tauri::State<Arc<AppState>>) -> DiagnosticReport {
     state.engine.diagnostics()
+}
+
+#[tauri::command]
+fn save_user_strategy(
+    state: tauri::State<Arc<AppState>>,
+    id: Option<String>,
+    name: String,
+    description: String,
+    args: Vec<String>,
+) -> Result<Strategy, String> {
+    state
+        .engine
+        .save_user_strategy(id, name, description, args)
+        .map_err(err_text)
+}
+
+#[tauri::command]
+fn duplicate_strategy(
+    state: tauri::State<Arc<AppState>>,
+    source_id: String,
+    new_name: String,
+) -> Result<Strategy, String> {
+    state
+        .engine
+        .duplicate_strategy(&source_id, &new_name)
+        .map_err(err_text)
+}
+
+#[tauri::command]
+fn delete_user_strategy(state: tauri::State<Arc<AppState>>, id: String) -> Result<(), String> {
+    state.engine.delete_user_strategy(&id).map_err(err_text)
 }
 
 #[tauri::command]
@@ -166,6 +198,9 @@ pub fn run() {
             read_list,
             write_list,
             diagnostics,
+            save_user_strategy,
+            duplicate_strategy,
+            delete_user_strategy,
             test_progress,
             cancel_test,
             run_test,

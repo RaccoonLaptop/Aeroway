@@ -1,6 +1,5 @@
 # Релизы на этой ветке не публикуются.
-# Пользователь сначала лично проверяет установщики Aeroway-Tauri-Setup.exe
-# и Aeroway-Slint-Setup.exe на своём Windows ПК.
+# Пользователь сначала лично проверяет установщик Aeroway-Setup.exe на своём Windows ПК.
 name: Release (отключён до личной проверки)
 
 on:
@@ -15,4 +14,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Сообщение
-        run: echo "Публикация GitHub Release отключена до личной проверки установщиков."
+        run: echo "Публикация GitHub Release отключена до личной проверки установщика Aeroway-Setup.exe."

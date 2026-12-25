@@ -35,7 +35,7 @@ pub struct AppSnapshot {
     pub test: TestProgress,
 }
 
-/// Фасад общего ядра для Tauri и Slint.
+/// Фасад общего ядра для интерфейса Aeroway.
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<Mutex<EngineInner>>,

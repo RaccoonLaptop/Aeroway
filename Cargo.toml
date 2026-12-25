@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/aeroway-core",
-    "apps/aeroway-slint",
     "apps/aeroway-tauri/src-tauri",
 ]
 

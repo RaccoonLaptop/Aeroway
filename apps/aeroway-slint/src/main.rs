@@ -11,6 +11,14 @@ use std::sync::Arc;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{TrayIconBuilder, TrayIconEvent};
 
+fn matches_query(name: &str, description: &str, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    format!("{name} {description}").to_lowercase().contains(&q)
+}
+
 fn to_strategy_items(engine: &Engine, selected_for_test: &[String]) -> Vec<StrategyItem> {
     engine
         .snapshot()
@@ -28,6 +36,36 @@ fn to_strategy_items(engine: &Engine, selected_for_test: &[String]) -> Vec<Strat
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn format_diagnostics(report: &aeroway_core::diagnostics::DiagnosticReport) -> String {
+    let yn = |ok: bool| if ok { "да" } else { "нет" };
+    let mut lines = vec![
+        format!("Права администратора: {}", yn(report.elevated)),
+        format!("winws2: {}", yn(report.winws2_present)),
+        format!("strategies.json: {}", yn(report.strategies_present)),
+        format!("Списки: {}", yn(report.lists_present)),
+        format!("Lua: {}", yn(report.lua_present)),
+        format!("WinDivert.dll: {}", yn(report.windivert_dll)),
+        format!("WinDivert64.sys: {}", yn(report.stock_driver)),
+        format!("Monkey64.sys: {}", yn(report.hide_driver)),
+        format!("Скрытие Monkey активно: {}", yn(report.hide_active)),
+        format!(
+            "Обход: {}",
+            if report.bypass.running {
+                "работает"
+            } else {
+                "остановлен"
+            }
+        ),
+    ];
+    if report.notes.is_empty() {
+        lines.push("Замечаний нет.".into());
+    } else {
+        lines.push("Замечания:".into());
+        lines.extend(report.notes.iter().map(|note| format!("• {note}")));
+    }
+    lines.join("\n")
 }
 
 fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
@@ -57,6 +95,14 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
         });
         let items = to_strategy_items(engine, selected_for_test);
         let filter = ui.get_filter_mode();
+        let home_query = ui.get_home_query();
+        let strategy_query = ui.get_strategy_query();
+        let test_query = ui.get_test_query();
+        let home = items
+            .iter()
+            .filter(|item| matches_query(item.name.as_str(), item.description.as_str(), home_query.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
         let visible = items
             .iter()
             .filter(|item| match filter {
@@ -64,12 +110,26 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
                 2 => item.personal,
                 _ => true,
             })
+            .filter(|item| {
+                matches_query(
+                    item.name.as_str(),
+                    item.description.as_str(),
+                    strategy_query.as_str(),
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let test_items = items
+            .iter()
+            .filter(|item| matches_query(item.name.as_str(), item.description.as_str(), test_query.as_str()))
             .cloned()
             .collect::<Vec<_>>();
         ui.set_strategy_count(items.len() as i32);
         ui.set_selected_count(selected_for_test.len() as i32);
         ui.set_strategies(ModelRc::new(VecModel::from(items)));
+        ui.set_home_strategies(ModelRc::new(VecModel::from(home)));
         ui.set_visible_strategies(ModelRc::new(VecModel::from(visible)));
+        ui.set_test_strategies(ModelRc::new(VecModel::from(test_items)));
         if let Some(name) = snap.bypass.strategy_name.clone() {
             ui.set_active_strategy(name.into());
         } else {
@@ -92,6 +152,15 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
                     .map(|c| format!("{}:{}", c.group, if c.ok { "OK" } else { "нет" }))
                     .collect::<Vec<_>>()
                     .join("  ");
+                let checks = row
+                    .checks
+                    .iter()
+                    .map(|c| CheckBadge {
+                        label: format!("{} {}", c.group, if c.ok { "OK" } else { "нет" }).into(),
+                        ok: c.ok,
+                    })
+                    .collect::<Vec<_>>();
+                let score_ratio = ((row.score.max(0) as f32) / 400.0).clamp(0.08, 1.0);
                 ResultItem {
                     id: row.strategy_id.into(),
                     name: row.strategy_name.into(),
@@ -102,6 +171,8 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
                         .unwrap_or_else(|| "—".into())
                         .into(),
                     score: row.score.to_string().into(),
+                    score_ratio,
+                    checks: ModelRc::new(VecModel::from(checks)),
                 }
             })
             .collect::<Vec<_>>();
@@ -149,7 +220,6 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let selected_for_test = Rc::new(RefCell::new(Vec::<String>::new()));
-    refresh(&ui, &engine, &selected_for_test.borrow());
 
     if let Ok(snap) = engine.snapshot() {
         ui.set_selected_id(snap.settings.last_strategy.clone().into());
@@ -163,6 +233,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
     }
+    refresh(&ui, &engine, &selected_for_test.borrow());
 
     ui.on_navigate({
         let ui = ui.as_weak();
@@ -322,6 +393,17 @@ fn main() -> anyhow::Result<()> {
         }
     });
 
+    ui.on_query_changed({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        let selected_for_test = selected_for_test.clone();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                refresh(&ui, &engine, &selected_for_test.borrow());
+            }
+        }
+    });
+
     ui.on_select_all_test({
         let ui = ui.as_weak();
         let engine = engine.clone();
@@ -415,7 +497,7 @@ fn main() -> anyhow::Result<()> {
                 } else {
                     TestMode::Quick
                 },
-                strategy_ids: ids,
+                strategy_ids: ids.clone(),
             };
             if let Some(ui) = ui_weak.upgrade() {
                 toast(&ui, "Тест запущен");
@@ -428,7 +510,7 @@ fn main() -> anyhow::Result<()> {
                     let engine = engine.clone();
                     move || {
                         if let Some(ui) = ui_weak.upgrade() {
-                            refresh(&ui, &engine, &[]);
+                            refresh(&ui, &engine, &ids);
                             toast(&ui, "Тест завершён");
                         }
                     }
@@ -469,7 +551,7 @@ fn main() -> anyhow::Result<()> {
         move || {
             if let Some(ui) = ui.upgrade() {
                 let report = engine.diagnostics();
-                ui.set_diagnostics_text(format!("{report:?}").into());
+                ui.set_diagnostics_text(format_diagnostics(&report).into());
             }
         }
     });
@@ -561,6 +643,30 @@ fn main() -> anyhow::Result<()> {
                 }
             },
         );
+    }
+
+    if let Ok(path) = std::env::var("AEROWAY_SCREENSHOT") {
+        ui.show()?;
+        let ui_weak = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(900), move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                match ui.window().take_snapshot() {
+                    Ok(buffer) => {
+                        if let Err(err) = image::save_buffer(
+                            &path,
+                            buffer.as_bytes(),
+                            buffer.width(),
+                            buffer.height(),
+                            image::ColorType::Rgba8,
+                        ) {
+                            eprintln!("не удалось сохранить снимок: {err}");
+                        }
+                    }
+                    Err(err) => eprintln!("не удалось снять интерфейс: {err}"),
+                }
+                let _ = slint::quit_event_loop();
+            }
+        });
     }
 
     ui.run()?;

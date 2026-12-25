@@ -223,10 +223,8 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.destroy();
                 }
-                WindowEvent::Focused(false) => {
-                    if window.is_minimized().unwrap_or(false) {
-                        let _ = window.destroy();
-                    }
+                WindowEvent::Focused(false) if window.is_minimized().unwrap_or(false) => {
+                    let _ = window.destroy();
                 }
                 _ => {}
             }

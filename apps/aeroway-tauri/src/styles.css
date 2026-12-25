@@ -172,6 +172,18 @@ button { cursor: pointer; }
 
 .grid { display: grid; gap: 12px; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.service-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto 1fr;
+}
+.service-grid .card:nth-child(3),
+.diag-card { grid-column: 1 / -1; }
+.diag-card { display: flex; flex-direction: column; min-height: 0; }
+.diag-card .diag-panel { flex: 1; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .muted { color: #94a3b8; }
 

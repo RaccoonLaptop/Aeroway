@@ -552,7 +552,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
     <section className="fill-page">
       <h2 className="page-title">Сервис</h2>
       <p className="page-sub">Системные параметры обхода, служба Windows и диагностика.</p>
-      <div className="grid two">
+      <div className="service-grid">
         <article className="card">
           <div className="row">
             <h3>YouTube WS</h3>
@@ -616,7 +616,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             </button>
           </div>
         </article>
-        <article className="card">
+        <article className="card diag-card">
           <h3>Диагностика</h3>
           <p className="muted">Проверка winws2, списков, Lua и прав администратора.</p>
           <button

@@ -234,7 +234,6 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             })
             .collect::<Vec<_>>();
         ui.set_results(ModelRc::new(VecModel::from(results)));
-        ui.set_test_message(snap.test.message.into());
         let progress = if snap.test.total == 0 {
             0.0
         } else {
@@ -242,9 +241,24 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
         };
         ui.set_test_progress(progress);
         ui.set_test_percent((progress * 100.0).round() as i32);
-        if let Some(current) = snap.test.current_strategy {
-            ui.set_test_message(format!("Сейчас: {current}").into());
-        }
+        let test_message = if snap.test.running {
+            snap.test
+                .current_strategy
+                .as_ref()
+                .map(|current| format!("Сейчас: {current}"))
+                .unwrap_or_else(|| {
+                    if snap.test.message.is_empty() {
+                        "Подготовка теста".into()
+                    } else {
+                        snap.test.message.clone()
+                    }
+                })
+        } else if snap.test.message.is_empty() {
+            "Тест ещё не запускался".into()
+        } else {
+            snap.test.message.clone()
+        };
+        ui.set_test_message(test_message.into());
     }
 }
 

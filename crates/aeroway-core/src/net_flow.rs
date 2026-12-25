@@ -1,108 +1,98 @@
+use crate::bandwidth_scale::{ceiling_megabits, format, format_live, megabits_from_bytes};
+use crate::flow_trace::{FlowSample, FlowTrace};
+use crate::wave_math::flow_from_bytes;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
-/// Текущая скорость сетевых интерфейсов компьютера.
+/// Снимок скорости и минутной истории для графика на Главной.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetSpeed {
-    pub rx_bps: f64,
-    pub tx_bps: f64,
-    pub rx_label: String,
-    pub tx_label: String,
-    pub total_label: String,
-    pub load_ratio: f32,
+    pub bytes_per_second: f64,
+    pub flow: f64,
+    pub live_label: String,
     pub ceiling_label: String,
+    pub now_ms: i64,
+    pub samples: Vec<FlowSample>,
 }
 
 impl Default for NetSpeed {
     fn default() -> Self {
         Self {
-            rx_bps: 0.0,
-            tx_bps: 0.0,
-            rx_label: format_rate(0.0),
-            tx_label: format_rate(0.0),
-            total_label: format_rate(0.0),
-            load_ratio: 0.0,
-            ceiling_label: format_rate(ceiling_bps(0.0)),
+            bytes_per_second: 0.0,
+            flow: 0.0,
+            live_label: format_live(0.0),
+            ceiling_label: format(ceiling_megabits(0.0)),
+            now_ms: 0,
+            samples: Vec::new(),
         }
     }
 }
 
-/// Сэмплер скорости: хранит прошлые счётчики и считает дельту не чаще раза в секунду.
+/// Сэмплер скорости: обновляет счётчики примерно каждые 250 мс.
 #[derive(Debug, Default)]
 pub struct NetFlow {
     last_rx: u64,
     last_tx: u64,
     last_at: Option<Instant>,
+    started_at: Option<Instant>,
+    trace: FlowTrace,
     current: NetSpeed,
 }
 
 impl NetFlow {
     pub fn snapshot(&mut self) -> NetSpeed {
         let now = Instant::now();
+        let started = *self.started_at.get_or_insert(now);
         let due = self
             .last_at
-            .map(|prev| now.duration_since(prev).as_secs_f64() >= 1.0)
+            .map(|prev| now.duration_since(prev).as_secs_f64() >= 0.25)
             .unwrap_or(true);
-        if !due {
-            return self.current.clone();
+        if due {
+            self.sample(now, started);
+        } else {
+            self.current.now_ms = started.elapsed().as_millis() as i64;
+            self.current.samples = self.trace.samples();
         }
+        self.current.clone()
+    }
 
+    fn sample(&mut self, now: Instant, started: Instant) {
+        let tick_ms = started.elapsed().as_millis() as i64;
         let Some((rx, tx)) = read_counters() else {
             self.last_at = Some(now);
-            return self.current.clone();
+            self.current.now_ms = tick_ms;
+            return;
         };
 
         if let Some(prev) = self.last_at {
-            let seconds = now.duration_since(prev).as_secs_f64().max(0.001);
-            let rx_delta = rx.saturating_sub(self.last_rx) as f64;
-            let tx_delta = tx.saturating_sub(self.last_tx) as f64;
-            let rx_bps = rx_delta / seconds;
-            let tx_bps = tx_delta / seconds;
-            let total = rx_bps + tx_bps;
-            let ceiling = ceiling_bps(total);
-            self.current = NetSpeed {
-                rx_bps,
-                tx_bps,
-                rx_label: format_rate(rx_bps),
-                tx_label: format_rate(tx_bps),
-                total_label: format_rate(total),
-                load_ratio: (total / ceiling).clamp(0.0, 1.0) as f32,
-                ceiling_label: format_rate(ceiling),
-            };
+            let seconds = now.duration_since(prev).as_secs_f64();
+            if seconds >= 0.05 {
+                let rx_delta = rx.saturating_sub(self.last_rx) as f64;
+                let tx_delta = tx.saturating_sub(self.last_tx) as f64;
+                let per_second = (rx_delta + tx_delta) / seconds;
+                self.trace.push(tick_ms, per_second);
+                let samples = self.trace.samples();
+                let peak = samples
+                    .iter()
+                    .filter(|sample| tick_ms - sample.tick_ms <= FlowTrace::WINDOW_MS)
+                    .map(|sample| sample.bytes_per_second)
+                    .fold(0.0, f64::max);
+                let megabits = megabits_from_bytes(per_second);
+                self.current = NetSpeed {
+                    bytes_per_second: per_second,
+                    flow: flow_from_bytes(per_second),
+                    live_label: format_live(megabits),
+                    ceiling_label: format(ceiling_megabits(megabits_from_bytes(peak))),
+                    now_ms: tick_ms,
+                    samples,
+                };
+            }
         }
 
         self.last_rx = rx;
         self.last_tx = tx;
         self.last_at = Some(now);
-        self.current.clone()
     }
-}
-
-/// Форматирует скорость: до 1 МБ/с показывает КБ/с, дальше МБ/с.
-pub fn format_rate(bytes_per_second: f64) -> String {
-    let value = bytes_per_second.max(0.0);
-    let kb = value / 1024.0;
-    let mb = kb / 1024.0;
-    if mb >= 10.0 {
-        format!("{mb:.0} МБ/с")
-    } else if mb >= 1.0 {
-        format!("{mb:.1} МБ/с")
-    } else if kb >= 10.0 {
-        format!("{kb:.0} КБ/с")
-    } else {
-        format!("{kb:.1} КБ/с")
-    }
-}
-
-fn ceiling_bps(peak: f64) -> f64 {
-    const STEPS_MB: [f64; 8] = [0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 25.0, 50.0];
-    let peak_mb = peak.max(0.0) / (1024.0 * 1024.0);
-    for step in STEPS_MB {
-        if peak_mb < step {
-            return step * 1024.0 * 1024.0;
-        }
-    }
-    100.0 * 1024.0 * 1024.0
 }
 
 fn read_counters() -> Option<(u64, u64)> {
@@ -169,22 +159,4 @@ fn read_counters_linux() -> Option<(u64, u64)> {
         tx = tx.saturating_add(cols[8].parse().unwrap_or(0));
     }
     Some((rx, tx))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ceiling_bps, format_rate};
-
-    #[test]
-    fn formats_kilobytes_and_megabytes() {
-        assert_eq!(format_rate(512.0), "0.5 КБ/с");
-        assert_eq!(format_rate(20.0 * 1024.0), "20 КБ/с");
-        assert_eq!(format_rate(1.5 * 1024.0 * 1024.0), "1.5 МБ/с");
-        assert_eq!(format_rate(12.0 * 1024.0 * 1024.0), "12 МБ/с");
-    }
-
-    #[test]
-    fn ceiling_steps_up_with_peak() {
-        assert!(ceiling_bps(100.0 * 1024.0) < ceiling_bps(3.0 * 1024.0 * 1024.0));
-    }
 }

@@ -33,7 +33,11 @@ component GoldButton inherits Rectangle {
     border-radius: 12px;
     background: touch.pressed ? #e0b03a : touch.has-hover ? #f8d56b : #f5c451;
     animate background { duration: 160ms; easing: ease-out; }
-    Text { text: root.text; color: #050b1b; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text { text: root.text; color: #050b1b; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+    }
     touch := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -221,11 +225,9 @@ export component AerowayWindow inherits Window {
     in-out property <bool> running: false;
     in-out property <bool> pulse: false;
     in-out property <bool> bg-shift: false;
-    in-out property <string> net-rx: "0.0 КБ/с";
-    in-out property <string> net-tx: "0.0 КБ/с";
-    in-out property <string> net-total: "0.0 КБ/с";
-    in-out property <string> net-ceiling: "256 КБ/с";
-    in-out property <float> net-load: 0.04;
+    in-out property <image> home-bg;
+    in-out property <string> net-live: "0 Мбит";
+    in-out property <string> net-ceiling: "10 Мбит";
     in-out property <string> status-text: "Отключено";
     in-out property <string> connect-status: "Отключено";
     in-out property <string> active-strategy: "Niko_ALT11";
@@ -435,6 +437,27 @@ export component AerowayWindow inherits Window {
         Rectangle {
             background: transparent;
             horizontal-stretch: 1;
+            if root.page == 0: Image {
+                source: root.home-bg;
+                width: 100%;
+                height: 100%;
+                image-fit: fill;
+            }
+            if root.page == 0: Rectangle {
+                y: parent.height - 74px;
+                height: 74px;
+                Text { x: parent.width - 70px; y: 8px; text: root.net-ceiling; color: #c9b896; font-size: 11px; }
+                Text { x: parent.width - 70px; y: 40px; text: "0"; color: #c9b896; font-size: 11px; }
+                Text { x: 10px; y: 54px; text: "60 с"; color: #c9b896; font-size: 11px; }
+                Text { x: parent.width - 118px; y: 54px; text: "сейчас"; color: #c9b896; font-size: 11px; }
+                Text {
+                    x: (parent.width - 78px) / 2 + 8px;
+                    y: 24px;
+                    text: root.net-live;
+                    color: #f4e7c6;
+                    font-size: 13px;
+                }
+            }
             if root.page == 0: VerticalLayout {
                 padding: 28px;
                 spacing: 22px;
@@ -494,39 +517,6 @@ export component AerowayWindow inherits Window {
                     }
                 }
                 Text { text: root.connect-status; color: #f8fafc; font-size: 18px; font-weight: 650; horizontal-alignment: center; }
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 640px;
-                        height: 92px;
-                        border-radius: 16px;
-                        background: #0d2240;
-                        border-width: 1px;
-                        border-color: #2a4d73;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 8px;
-                            HorizontalLayout {
-                                Text { text: "Скорость сети"; color: #94a3b8; font-size: 12px; horizontal-stretch: 1; }
-                                Text { text: root.net-total; color: #f5c451; font-weight: 700; }
-                            }
-                            Rectangle {
-                                height: 8px; border-radius: 4px; background: #0a1c34;
-                                Rectangle {
-                                    x: 0; height: 8px; width: parent.width * root.net-load; background: #f5c451; border-radius: 4px;
-                                    animate width { duration: 450ms; easing: ease-out; }
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: 16px;
-                                Text { text: "↓ \{root.net-rx}"; color: #94a3b8; font-size: 13px; }
-                                Text { text: "↑ \{root.net-tx}"; color: #94a3b8; font-size: 13px; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Text { text: "шкала до \{root.net-ceiling}"; color: #94a3b8; font-size: 13px; }
-                            }
-                        }
-                    }
-                }
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {

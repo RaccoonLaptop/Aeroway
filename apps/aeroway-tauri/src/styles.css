@@ -133,8 +133,17 @@ button { cursor: pointer; }
 .card:hover { border-color: rgba(245, 196, 81, 0.4); }
 .active-card { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.35); }
 
-.home-layout { gap: 22px; }
-.home-layout.airy { justify-content: center; padding: 12px 8px 8px; }
+.home-layout { gap: 22px; position: relative; }
+.home-layout.airy { justify-content: center; padding: 12px 8px 78px; }
+.home-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+.home-layout > :not(.home-backdrop) { position: relative; z-index: 1; }
 .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }
 .power-btn {
   width: 152px;

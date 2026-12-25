@@ -2,13 +2,16 @@
 
 pub mod admin;
 pub mod autostart;
+pub mod bandwidth_scale;
 pub mod bypass;
 pub mod diagnostics;
 pub mod engine;
 pub mod error;
+pub mod flow_trace;
 pub mod game_filter;
 pub mod lists;
 pub mod net_flow;
+pub mod wave_math;
 pub mod paths;
 pub mod settings;
 pub mod strategies;

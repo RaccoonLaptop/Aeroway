@@ -69,13 +69,12 @@ export type Snapshot = {
     udp_range: string;
   };
   net: {
-    rx_bps: number;
-    tx_bps: number;
-    rx_label: string;
-    tx_label: string;
-    total_label: string;
-    load_ratio: number;
+    bytes_per_second: number;
+    flow: number;
+    live_label: string;
     ceiling_label: string;
+    now_ms: number;
+    samples: { tick_ms: number; bytes_per_second: number }[];
   };
   test: TestProgress;
 };
@@ -127,13 +126,15 @@ let mockSnap: Snapshot = {
   hide_windivert: false,
   game_filter: { mode: "disabled", tcp_range: "1024-65535", udp_range: "1024-65535" },
   net: {
-    rx_bps: 420000,
-    tx_bps: 86000,
-    rx_label: "410 КБ/с",
-    tx_label: "84 КБ/с",
-    total_label: "494 КБ/с",
-    load_ratio: 0.48,
-    ceiling_label: "1.0 МБ/с",
+    bytes_per_second: 180000,
+    flow: 0.89,
+    live_label: "1.4 Мбит",
+    ceiling_label: "10 Мбит",
+    now_ms: 60_000,
+    samples: Array.from({ length: 48 }, (_, index) => ({
+      tick_ms: index * 1250,
+      bytes_per_second: 180000 + Math.round(420000 * (0.5 + 0.5 * Math.sin(index / 3))),
+    })),
   },
   test: {
     running: false,

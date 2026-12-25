@@ -1,5 +1,7 @@
 slint::include_modules!();
 
+mod home_bg;
+
 use aeroway_core::admin;
 use aeroway_core::engine::Engine;
 use aeroway_core::game_filter::GameFilterState;
@@ -161,11 +163,8 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
         ui.set_autostart(snap.settings.autostart);
         ui.set_hide_windivert(snap.hide_windivert);
         ui.set_run_as_service(snap.settings.run_as_service);
-        ui.set_net_rx(snap.net.rx_label.into());
-        ui.set_net_tx(snap.net.tx_label.into());
-        ui.set_net_total(snap.net.total_label.into());
+        ui.set_net_live(snap.net.live_label.into());
         ui.set_net_ceiling(snap.net.ceiling_label.into());
-        ui.set_net_load(snap.net.load_ratio.clamp(0.04, 1.0));
         ui.set_youtube_ws(snap.youtube_ws.as_str().into());
         ui.set_youtube_index(match snap.youtube_ws {
             YoutubeWsMode::Disabled => 0,
@@ -780,7 +779,7 @@ fn main() -> anyhow::Result<()> {
         let selected_for_test = selected_for_test.clone();
         timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(800),
+            std::time::Duration::from_millis(250),
             move || {
                 if let Some(ui) = ui_weak.upgrade() {
                     refresh(&ui, &engine, &selected_for_test.borrow());
@@ -826,15 +825,48 @@ fn main() -> anyhow::Result<()> {
     let bg_timer = slint::Timer::default();
     {
         let ui_weak = ui.as_weak();
+        let engine_bg = engine.clone();
+        let started = std::time::Instant::now();
+        let shown_flow = Rc::new(RefCell::new(0.0f64));
+        let last_frame = Rc::new(RefCell::new(started));
         bg_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(8000),
+            std::time::Duration::from_millis(33),
             move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    if ui.window().is_visible() {
-                        ui.set_bg_shift(!ui.get_bg_shift());
-                    }
+                let Some(ui) = ui_weak.upgrade() else {
+                    return;
+                };
+                if !ui.window().is_visible() || ui.get_page() != 0 {
+                    return;
                 }
+                let now = std::time::Instant::now();
+                let dt = now.duration_since(*last_frame.borrow()).as_secs_f64().clamp(0.001, 0.05);
+                *last_frame.borrow_mut() = now;
+                let Ok(snap) = engine_bg.snapshot() else {
+                    return;
+                };
+                let target = if snap.bypass.running {
+                    snap.net.flow.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                {
+                    let mut flow = shown_flow.borrow_mut();
+                    *flow += (target - *flow) * (1.0 - (-dt * 4.0).exp());
+                }
+                let size = ui.window().size();
+                let width = size.width.saturating_sub(248).max(1);
+                let height = size.height.max(1);
+                ui.set_home_bg(home_bg::render_home_background(
+                    width,
+                    height,
+                    started.elapsed().as_secs_f64() * 1000.0,
+                    *shown_flow.borrow(),
+                    snap.bypass.running,
+                    &snap.net,
+                ));
+                ui.set_net_live(snap.net.live_label.into());
+                ui.set_net_ceiling(snap.net.ceiling_label.into());
             },
         );
     }

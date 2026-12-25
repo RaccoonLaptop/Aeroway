@@ -21,6 +21,7 @@ import {
   type TestMode,
   type TestProgress,
 } from "./api";
+import { HomeBackdrop } from "./homeBackdrop";
 
 type Page = "home" | "strategies" | "test" | "lists" | "service" | "settings";
 type Filter = "all" | "top" | "personal";
@@ -139,7 +140,7 @@ export default function App() {
     refresh().catch((err) => toast(String(err)));
     const timer = window.setInterval(() => {
       api.snapshot().then(setSnap).catch(() => undefined);
-    }, 1000);
+    }, 250);
     const syncMotion = () => {
       document.body.classList.toggle("bg-paused", document.hidden);
     };
@@ -282,6 +283,7 @@ function HomePage(props: {
     : "Не тестировалась";
   return (
     <section className="home-layout airy">
+      <HomeBackdrop snap={props.snap} active />
       <div className="home-hero">
         <motion.button
           className={`power-btn ${running ? "on" : ""}`}
@@ -296,20 +298,6 @@ function HomePage(props: {
           {running ? `Подключено · ${formatUptime(props.snap.bypass.uptime_secs)}` : "Отключено"}
         </p>
       </div>
-      <article className="card net-card">
-        <div className="net-head">
-          <span>Скорость сети</span>
-          <strong>{props.snap.net.total_label}</strong>
-        </div>
-        <div className="net-bar">
-          <span style={{ width: `${Math.max(4, Math.round(props.snap.net.load_ratio * 100))}%` }} />
-        </div>
-        <div className="net-meta">
-          <span>↓ {props.snap.net.rx_label}</span>
-          <span>↑ {props.snap.net.tx_label}</span>
-          <span>шкала до {props.snap.net.ceiling_label}</span>
-        </div>
-      </article>
       <article className="card selected-strategy">
         <div>
           <span className="muted">Выбранная стратегия</span>

@@ -63,6 +63,20 @@ export type Snapshot = {
   bypass: BypassStatus;
   youtube_ws: string;
   hide_windivert: boolean;
+  game_filter: {
+    mode: string;
+    tcp_range: string;
+    udp_range: string;
+  };
+  net: {
+    rx_bps: number;
+    tx_bps: number;
+    rx_label: string;
+    tx_label: string;
+    total_label: string;
+    load_ratio: number;
+    ceiling_label: string;
+  };
   test: TestProgress;
 };
 
@@ -111,6 +125,16 @@ let mockSnap: Snapshot = {
   bypass: { running: false, strategy_id: null, strategy_name: null, uptime_secs: null },
   youtube_ws: "ws-disorder",
   hide_windivert: false,
+  game_filter: { mode: "disabled", tcp_range: "1024-65535", udp_range: "1024-65535" },
+  net: {
+    rx_bps: 420000,
+    tx_bps: 86000,
+    rx_label: "410 КБ/с",
+    tx_label: "84 КБ/с",
+    total_label: "494 КБ/с",
+    load_ratio: 0.48,
+    ceiling_label: "1.0 МБ/с",
+  },
   test: {
     running: false,
     cancelled: false,
@@ -166,6 +190,18 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
     case "set_run_as_service":
       mockSnap.settings.run_as_service = Boolean(args?.enabled);
       return undefined as T;
+    case "set_game_filter": {
+      const filter = (args?.filter ?? {}) as Partial<Snapshot["game_filter"]> & {
+        tcpRange?: string;
+        udpRange?: string;
+      };
+      mockSnap.game_filter = {
+        mode: String(filter.mode ?? "disabled"),
+        tcp_range: String(filter.tcp_range ?? filter.tcpRange ?? "1024-65535"),
+        udp_range: String(filter.udp_range ?? filter.udpRange ?? "1024-65535"),
+      };
+      return undefined as T;
+    }
     case "read_list":
       return "domain.example.abc\n" as T;
     case "write_list":
@@ -236,6 +272,11 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
       return structuredClone(mockSnap.test) as T;
     case "check_update":
       return null as T;
+    case "open_url": {
+      const url = String(args?.url ?? "");
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+      return undefined as T;
+    }
     default:
       throw new Error(`unknown command ${cmd}`);
   }
@@ -249,6 +290,10 @@ export const api = {
   setHideWinDivert: (hide: boolean) => invoke<void>("set_hide_windivert", { hide }),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   setRunAsService: (enabled: boolean) => invoke<void>("set_run_as_service", { enabled }),
+  setGameFilter: (filter: Snapshot["game_filter"]) =>
+    invoke<void>("set_game_filter", {
+      filter: { mode: filter.mode, tcpRange: filter.tcp_range, udpRange: filter.udp_range },
+    }),
   readList: (name: string) => invoke<string>("read_list", { name }),
   writeList: (name: string, contents: string) => invoke<void>("write_list", { name, contents }),
   diagnostics: () => invoke<Record<string, unknown>>("diagnostics"),
@@ -257,4 +302,5 @@ export const api = {
   runTest: (mode: TestMode, strategyIds: string[]) =>
     invoke<TestProgress>("run_test", { request: { mode, strategy_ids: strategyIds } }),
   checkUpdate: () => invoke<{ version: string; installerUrl: string } | null>("check_update"),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
 };

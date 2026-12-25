@@ -2,6 +2,7 @@ slint::include_modules!();
 
 use aeroway_core::admin;
 use aeroway_core::engine::Engine;
+use aeroway_core::game_filter::GameFilterState;
 use aeroway_core::test_runner::{TestMode, TestRequest};
 use aeroway_core::youtube_ws::YoutubeWsMode;
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -17,6 +18,28 @@ fn matches_query(name: &str, description: &str, query: &str) -> bool {
         return true;
     }
     format!("{name} {description}").to_lowercase().contains(&q)
+}
+
+const TELEGRAM_URL: &str = "https://t.me/AerowayUI";
+const GITHUB_URL: &str = "https://github.com/RaccoonLaptop/Aeroway";
+const DONATE_URL: &str = "https://raccoonlaptop.github.io/Aeroway/donate.html";
+
+fn open_external(url: &str) -> anyhow::Result<()> {
+    match url {
+        TELEGRAM_URL | GITHUB_URL | DONATE_URL => {}
+        _ => anyhow::bail!("недопустимая ссылка"),
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn()?;
+    }
+    Ok(())
 }
 
 fn format_uptime(secs: u64) -> String {
@@ -138,6 +161,11 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
         ui.set_autostart(snap.settings.autostart);
         ui.set_hide_windivert(snap.hide_windivert);
         ui.set_run_as_service(snap.settings.run_as_service);
+        ui.set_net_rx(snap.net.rx_label.into());
+        ui.set_net_tx(snap.net.tx_label.into());
+        ui.set_net_total(snap.net.total_label.into());
+        ui.set_net_ceiling(snap.net.ceiling_label.into());
+        ui.set_net_load(snap.net.load_ratio.clamp(0.04, 1.0));
         ui.set_youtube_ws(snap.youtube_ws.as_str().into());
         ui.set_youtube_index(match snap.youtube_ws {
             YoutubeWsMode::Disabled => 0,
@@ -145,6 +173,20 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             YoutubeWsMode::WsDisorder => 2,
             YoutubeWsMode::WsDisorder2 => 3,
         });
+        ui.set_game_filter_mode(snap.game_filter.mode.clone().into());
+        ui.set_game_filter_index(match snap.game_filter.mode.as_str() {
+            "all" => 1,
+            "tcp" => 2,
+            "udp" => 3,
+            _ => 0,
+        });
+        ui.set_game_filter_ports(
+            format!(
+                "TCP {} · UDP {}",
+                snap.game_filter.tcp_range, snap.game_filter.udp_range
+            )
+            .into(),
+        );
         let items = to_strategy_items(engine, selected_for_test);
         let filter = ui.get_filter_mode();
         let strategy_query = ui.get_strategy_query();
@@ -184,10 +226,26 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
         } else {
             ui.set_active_strategy(ui.get_selected_name());
         }
+        let list_query = ui.get_list_query().to_lowercase();
+        let selected_list = ui
+            .get_list_names()
+            .row_data(ui.get_list_index() as usize)
+            .unwrap_or_default();
+        let list_names = snap
+            .lists
+            .into_iter()
+            .map(|l| l.name)
+            .filter(|name| list_query.is_empty() || name.to_lowercase().contains(&list_query))
+            .collect::<Vec<_>>();
+        let next_index = list_names
+            .iter()
+            .position(|name| name == selected_list.as_str())
+            .unwrap_or(0);
+        ui.set_list_index(next_index as i32);
         ui.set_list_names(ModelRc::new(VecModel::from(
-            snap.lists
+            list_names
                 .into_iter()
-                .map(|l| SharedString::from(l.name))
+                .map(SharedString::from)
                 .collect::<Vec<_>>(),
         )));
         let results = snap
@@ -289,6 +347,9 @@ fn main() -> anyhow::Result<()> {
         if let Ok(index) = page.parse::<i32>() {
             ui.set_page(index);
         }
+    }
+    if let Ok(mode) = std::env::var("AEROWAY_TEST_MODE") {
+        ui.set_test_mode(mode.into());
     }
     let selected_for_test = Rc::new(RefCell::new(Vec::<String>::new()));
 
@@ -398,6 +459,35 @@ fn main() -> anyhow::Result<()> {
         let engine = engine.clone();
         move |enabled| {
             let _ = engine.set_run_as_service(enabled);
+        }
+    });
+
+    ui.on_set_game_filter({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        let selected_for_test = selected_for_test.clone();
+        move |index| {
+            let mode = match index {
+                1 => "all",
+                2 => "tcp",
+                3 => "udp",
+                _ => "disabled",
+            };
+            if let Some(ui) = ui.upgrade() {
+                let current = engine
+                    .snapshot()
+                    .map(|snap| snap.game_filter)
+                    .unwrap_or_default();
+                match engine.set_game_filter(GameFilterState {
+                    mode: mode.into(),
+                    tcp_range: current.tcp_range,
+                    udp_range: current.udp_range,
+                }) {
+                    Ok(()) => toast(&ui, "Режим Game Filter сохранён"),
+                    Err(err) => toast(&ui, &err.to_string()),
+                }
+                refresh(&ui, &engine, &selected_for_test.borrow());
+            }
         }
     });
 
@@ -610,6 +700,53 @@ fn main() -> anyhow::Result<()> {
             if let Some(ui) = ui.upgrade() {
                 let report = engine.diagnostics();
                 ui.set_diagnostics_text(format_diagnostics(&report).into());
+                toast(&ui, "Диагностика завершена");
+            }
+        }
+    });
+
+    ui.on_copy_diagnostics({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                let text = ui.get_diagnostics_text();
+                match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text.to_string())) {
+                    Ok(()) => toast(&ui, "Диагностика скопирована"),
+                    Err(err) => toast(&ui, &format!("Не удалось скопировать: {err}")),
+                }
+            }
+        }
+    });
+
+    ui.on_open_telegram({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                if let Err(err) = open_external(TELEGRAM_URL) {
+                    toast(&ui, &err.to_string());
+                }
+            }
+        }
+    });
+
+    ui.on_open_github({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                if let Err(err) = open_external(GITHUB_URL) {
+                    toast(&ui, &err.to_string());
+                }
+            }
+        }
+    });
+
+    ui.on_open_donate({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                if let Err(err) = open_external(DONATE_URL) {
+                    toast(&ui, &err.to_string());
+                }
             }
         }
     });
@@ -678,7 +815,25 @@ fn main() -> anyhow::Result<()> {
             std::time::Duration::from_millis(900),
             move || {
                 if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_pulse(!ui.get_pulse());
+                    if ui.window().is_visible() {
+                        ui.set_pulse(!ui.get_pulse());
+                    }
+                }
+            },
+        );
+    }
+
+    let bg_timer = slint::Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        bg_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(8000),
+            move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    if ui.window().is_visible() {
+                        ui.set_bg_shift(!ui.get_bg_shift());
+                    }
                 }
             },
         );
@@ -720,7 +875,7 @@ fn main() -> anyhow::Result<()> {
     if let Ok(path) = std::env::var("AEROWAY_SCREENSHOT") {
         ui.show()?;
         let ui_weak = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(900), move || {
+        slint::Timer::single_shot(std::time::Duration::from_millis(2200), move || {
             if let Some(ui) = ui_weak.upgrade() {
                 match ui.window().take_snapshot() {
                     Ok(buffer) => {

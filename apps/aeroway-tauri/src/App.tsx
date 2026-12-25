@@ -2,10 +2,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   FolderOpen,
+  Heart,
   Home,
   Layers,
   Power,
   Search,
+  Send,
   Settings,
   Shield,
   TestTube2,
@@ -33,6 +35,45 @@ const NAV: { id: Page; label: string; icon: typeof Home }[] = [
 ];
 
 const CHECK_SERVICES = ["Discord", "YouTube", "Google", "Cloudflare", "DNS"];
+
+function GithubMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 .3C5.37.3 0 5.67 0 12.3c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.28-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .1-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.25 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.8 5.63-5.47 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.21.69.82.58A12.01 12.01 0 0 0 24 12.3C24 5.67 18.63.3 12 .3z" />
+    </svg>
+  );
+}
+
+const EXTERNAL_LINKS = [
+  {
+    id: "telegram",
+    label: "Telegram",
+    tip: "Aeroway в Telegram",
+    url: "https://t.me/AerowayUI",
+    icon: Send,
+  },
+  {
+    id: "github",
+    label: "GitHub",
+    tip: "Репозиторий Aeroway на GitHub",
+    url: "https://github.com/RaccoonLaptop/Aeroway",
+    icon: GithubMark,
+  },
+  {
+    id: "donate",
+    label: "Донат",
+    tip: "Добровольная поддержка Aeroway",
+    url: "https://raccoonlaptop.github.io/Aeroway/donate.html",
+    icon: Heart,
+  },
+] as const;
+
+const GAME_FILTER_MODES = [
+  { id: "disabled", label: "Выключить" },
+  { id: "all", label: "TCP+UDP" },
+  { id: "tcp", label: "Только TCP" },
+  { id: "udp", label: "Только UDP" },
+] as const;
 
 function matchesQuery(strategy: Strategy, query: string) {
   const q = query.trim().toLowerCase();
@@ -98,8 +139,16 @@ export default function App() {
     refresh().catch((err) => toast(String(err)));
     const timer = window.setInterval(() => {
       api.snapshot().then(setSnap).catch(() => undefined);
-    }, 1200);
-    return () => window.clearInterval(timer);
+    }, 1000);
+    const syncMotion = () => {
+      document.body.classList.toggle("bg-paused", document.hidden);
+    };
+    syncMotion();
+    document.addEventListener("visibilitychange", syncMotion);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncMotion);
+    };
   }, []);
 
   const selectedStrategy = useMemo(
@@ -247,6 +296,20 @@ function HomePage(props: {
           {running ? `Подключено · ${formatUptime(props.snap.bypass.uptime_secs)}` : "Отключено"}
         </p>
       </div>
+      <article className="card net-card">
+        <div className="net-head">
+          <span>Скорость сети</span>
+          <strong>{props.snap.net.total_label}</strong>
+        </div>
+        <div className="net-bar">
+          <span style={{ width: `${Math.max(4, Math.round(props.snap.net.load_ratio * 100))}%` }} />
+        </div>
+        <div className="net-meta">
+          <span>↓ {props.snap.net.rx_label}</span>
+          <span>↑ {props.snap.net.tx_label}</span>
+          <span>шкала до {props.snap.net.ceiling_label}</span>
+        </div>
+      </article>
       <article className="card selected-strategy">
         <div>
           <span className="muted">Выбранная стратегия</span>
@@ -546,7 +609,7 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
   const visibleNames = props.names.filter((item) => item.toLowerCase().includes(query.toLowerCase()));
   const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
   return (
-    <section className="fill-page">
+    <section className="fill-page lists-page">
       <h2 className="page-title">Списки</h2>
       <p className="page-sub">Пользовательские домены и исключения можно править здесь.</p>
       <div className="search">
@@ -589,7 +652,7 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
 function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onRefresh: () => Promise<void> }) {
   const [diag, setDiag] = useState<string>("");
   return (
-    <section className="fill-page">
+    <section className="fill-page service-page">
       <h2 className="page-title">Сервис</h2>
       <p className="page-sub">Системные параметры обхода, служба Windows и диагностика.</p>
       <div className="service-grid">
@@ -636,7 +699,36 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             </button>
           </div>
         </article>
-        <article className="card">
+        <article className="card game-filter-card">
+          <div className="row">
+            <div>
+              <h3>Game Filter</h3>
+              <p className="muted">
+                Игровые порты Flowseal. Сейчас TCP {props.snap.game_filter.tcp_range} · UDP {props.snap.game_filter.udp_range}.
+                Применяется при следующем запуске обхода.
+              </p>
+            </div>
+            <span className={`pill ${props.snap.game_filter.mode === "disabled" ? "" : "personal"}`}>
+              {props.snap.game_filter.mode === "disabled" ? "Выкл" : "Вкл"}
+            </span>
+          </div>
+          <div className="mode-row">
+            {GAME_FILTER_MODES.map((mode) => (
+              <button
+                key={mode.id}
+                className={`chip-btn ${props.snap.game_filter.mode === mode.id ? "on" : ""}`}
+                onClick={async () => {
+                  await api.setGameFilter({ ...props.snap.game_filter, mode: mode.id });
+                  props.toast("Режим Game Filter сохранён");
+                  await props.onRefresh();
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </article>
+        <article className="card windows-service-card">
           <div className="row">
             <div>
               <h3>Служба Windows</h3>
@@ -659,15 +751,32 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
         <article className="card diag-card">
           <h3>Диагностика</h3>
           <p className="muted">Проверка winws2, списков, Lua и прав администратора.</p>
-          <button
-            className="btn secondary"
-            onClick={async () => {
-              const report = await api.diagnostics();
-              setDiag(JSON.stringify(report, null, 2));
-            }}
-          >
-            Запустить диагностику
-          </button>
+          <div className="mode-row">
+            <button
+              className="btn secondary"
+              onClick={async () => {
+                const report = await api.diagnostics();
+                setDiag(JSON.stringify(report, null, 2));
+                props.toast("Диагностика завершена");
+              }}
+            >
+              Запустить диагностику
+            </button>
+            <button
+              className="btn secondary"
+              onClick={async () => {
+                const text = diag || "Нажмите кнопку, чтобы увидеть результат проверки.";
+                try {
+                  await navigator.clipboard.writeText(text);
+                  props.toast("Диагностика скопирована");
+                } catch (err) {
+                  props.toast(String(err));
+                }
+              }}
+            >
+              Копировать
+            </button>
+          </div>
           <pre className="diag-panel">{diag || "Нажмите кнопку, чтобы увидеть результат проверки."}</pre>
         </article>
       </div>
@@ -681,7 +790,7 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
     <section className="fill-page">
       <h2 className="page-title">Настройки</h2>
       <p className="page-sub">Обновления, автозапуск и сведения о программе.</p>
-      <div className="grid two">
+      <div className="settings-grid">
         <article className="card">
           <div className="row">
             <h3>Автозапуск с Windows</h3>
@@ -695,6 +804,7 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
               <i />
             </button>
           </div>
+          <p className="muted">Запускать Aeroway вместе с Windows.</p>
         </article>
         <article className="card">
           <h3>Сворачивание в трей</h3>
@@ -727,6 +837,28 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
           <h3>О программе</h3>
           <p>Aeroway {props.snap.version}</p>
           <p className="muted">Движок winws2, стратегии Flowseal {props.snap.flowseal}</p>
+          <div className="link-row">
+            {EXTERNAL_LINKS.map((link) => {
+              const Icon = link.icon;
+              return (
+                <button
+                  key={link.id}
+                  className={`link-btn ${link.id === "donate" ? "donate" : ""}`}
+                  title={link.tip}
+                  onClick={async () => {
+                    try {
+                      await api.openUrl(link.url);
+                    } catch (err) {
+                      props.toast(String(err));
+                    }
+                  }}
+                >
+                  <Icon size={16} />
+                  {link.label}
+                </button>
+              );
+            })}
+          </div>
         </article>
       </div>
     </section>

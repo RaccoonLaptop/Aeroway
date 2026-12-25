@@ -16,6 +16,7 @@ tracing.workspace = true
 slint = "1.9"
 tray-icon = "0.19"
 image = { version = "0.25", default-features = false, features = ["png"] }
+arboard = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"

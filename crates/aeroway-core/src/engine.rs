@@ -5,6 +5,7 @@ use crate::diagnostics::{self, DiagnosticReport};
 use crate::error::{AerowayError, Result};
 use crate::game_filter::{self, GameFilterState};
 use crate::lists::{self, ListFileInfo};
+use crate::net_flow::{NetFlow, NetSpeed};
 use crate::paths::AerowayPaths;
 use crate::settings::AppSettings;
 use crate::strategies::{LaunchContext, Strategy, StrategyCatalog};
@@ -30,6 +31,7 @@ pub struct AppSnapshot {
     pub youtube_ws: YoutubeWsMode,
     pub hide_windivert: bool,
     pub game_filter: GameFilterState,
+    pub net: NetSpeed,
     pub test: TestProgress,
 }
 
@@ -47,6 +49,7 @@ struct EngineInner {
     catalog: StrategyCatalog,
     game_filter: GameFilterState,
     lists: Vec<ListFileInfo>,
+    net_flow: NetFlow,
 }
 
 impl Engine {
@@ -81,6 +84,7 @@ impl Engine {
                 catalog,
                 game_filter,
                 lists,
+                net_flow: NetFlow::default(),
             })),
             bypass: BypassController::new(),
             tests,
@@ -88,7 +92,8 @@ impl Engine {
     }
 
     pub fn snapshot(&self) -> Result<AppSnapshot> {
-        let inner = self.inner.lock();
+        let mut inner = self.inner.lock();
+        let net = inner.net_flow.snapshot();
         Ok(AppSnapshot {
             version: env!("CARGO_PKG_VERSION").into(),
             flowseal: inner.catalog.flowseal.clone(),
@@ -100,6 +105,7 @@ impl Engine {
             youtube_ws: inner.settings.youtube_ws,
             hide_windivert: inner.settings.hide_windivert,
             game_filter: inner.game_filter.clone(),
+            net,
             test: self.tests.progress(),
         })
     }

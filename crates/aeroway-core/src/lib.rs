@@ -8,6 +8,7 @@ pub mod engine;
 pub mod error;
 pub mod game_filter;
 pub mod lists;
+pub mod net_flow;
 pub mod paths;
 pub mod settings;
 pub mod strategies;
@@ -18,6 +19,7 @@ pub mod windivert;
 pub mod youtube_ws;
 
 pub use engine::{AppSnapshot, Engine};
+pub use net_flow::NetSpeed;
 pub use error::{AerowayError, Result};
 pub use strategies::{Strategy, StrategyCatalog};
 pub use test_runner::{sort_results, TestMode, TestProgress, TestRequest};

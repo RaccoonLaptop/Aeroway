@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 
 struct AppState {
@@ -103,6 +104,22 @@ async fn check_update(state: tauri::State<'_, Arc<AppState>>) -> Result<Option<U
     state.engine.check_update().await.map_err(err_text)
 }
 
+const EXTERNAL_URLS: [&str; 3] = [
+    "https://t.me/AerowayUI",
+    "https://github.com/RaccoonLaptop/Aeroway",
+    "https://raccoonlaptop.github.io/Aeroway/donate.html",
+];
+
+#[tauri::command]
+fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !EXTERNAL_URLS.contains(&url.as_str()) {
+        return Err("недопустимая ссылка".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(err_text)
+}
+
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -152,7 +169,8 @@ pub fn run() {
             test_progress,
             cancel_test,
             run_test,
-            check_update
+            check_update,
+            open_url
         ])
         .setup(|app| {
             let toggle = MenuItem::with_id(app, "toggle", "Включить / выключить", true, None::<&str>)?;

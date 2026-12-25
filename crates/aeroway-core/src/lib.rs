@@ -1,0 +1,30 @@
+//! Общее ядро Aeroway: стратегии winws2, списки, обход, тесты и обновления.
+
+pub mod admin;
+pub mod autostart;
+pub mod bandwidth_scale;
+pub mod bypass;
+pub mod diagnostics;
+pub mod engine;
+pub mod error;
+pub mod flow_trace;
+pub mod game_filter;
+pub mod lists;
+pub mod net_flow;
+pub mod wave_math;
+pub mod paths;
+pub mod settings;
+pub mod strategies;
+pub mod targets;
+pub mod test_runner;
+pub mod update;
+pub mod windivert;
+pub mod youtube_ws;
+
+pub use engine::{AppSnapshot, Engine};
+pub use net_flow::NetSpeed;
+pub use error::{AerowayError, Result};
+pub use strategies::{Strategy, StrategyCatalog, UserStrategyFile};
+pub use test_runner::{sort_results, TestMode, TestProgress, TestRequest};
+pub use update::UpdateManifest;
+pub use youtube_ws::YoutubeWsMode;

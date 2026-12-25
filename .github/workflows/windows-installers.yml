@@ -1,0 +1,104 @@
+name: Windows-установщики
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-installers:
+    name: Сборка Aeroway-Setup
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/aeroway-tauri/package-lock.json
+
+      - name: Тесты ядра
+        run: cargo test -p aeroway-core --locked
+
+      - name: Clippy
+        run: cargo clippy -p aeroway-core --all-targets -- -D warnings
+
+      - name: Сборка фронтенда
+        working-directory: apps/aeroway-tauri
+        run: |
+          npm ci
+          npm run build
+
+      - name: Сборка Aeroway
+        run: cargo build -p aeroway-tauri --release --locked
+
+      - name: Установка Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe не найден" }
+
+      - name: Подготовка файлов установщика
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = "build/staging"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item "target/release/aeroway-tauri.exe" "$stage/Aeroway.exe"
+          Copy-Item "packaging/strategies.json" "$stage/strategies.json"
+          New-Item -ItemType Directory -Path "$stage/zapret" | Out-Null
+          Copy-Item "packaging/zapret/bin" "$stage/zapret/bin" -Recurse
+          Copy-Item "packaging/zapret/lua" "$stage/zapret/lua" -Recurse
+          New-Item -ItemType Directory -Path "$stage/lists" | Out-Null
+          Copy-Item "packaging/lists/*.txt" "$stage/lists/"
+          Remove-Item "$stage/lists/*.backup" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path "$stage/windivert/hide" | Out-Null
+          New-Item -ItemType Directory -Path "$stage/windivert/stock" | Out-Null
+          Copy-Item "packaging/windivert/hide/*" "$stage/windivert/hide/"
+          Copy-Item "packaging/windivert/stock/*" "$stage/windivert/stock/"
+          if (Test-Path "$stage/zapret/bin/winws.exe") { throw "winws.exe не должен попадать в установщик" }
+          if (Test-Path "$stage/zapret/lists") { throw "дубль zapret/lists не должен попадать в установщик" }
+          if (Test-Path "$stage/zapret/utils") { throw "zapret/utils не должен попадать в установщик" }
+          if (Test-Path "$stage/lists/ipset-all.txt.backup") { throw "резервная копия списков не должна попадать в установщик" }
+          if (-not (Test-Path "$stage/Aeroway.exe")) { throw "нет Aeroway.exe" }
+          if (-not (Test-Path "$stage/zapret/bin/winws2.exe")) { throw "нет winws2.exe" }
+          if (-not (Test-Path "$stage/lists/list-general.txt")) { throw "нет lists/list-general.txt" }
+          if (-not (Test-Path "$stage/strategies.json")) { throw "нет strategies.json" }
+          if (-not (Test-Path "$stage/windivert/hide/Monkey64.sys")) { throw "нет пакета Monkey" }
+          $catalog = Get-Content "$stage/strategies.json" -Raw
+          if ($catalog -notmatch "Niko_ALT11") { throw "в strategies.json нет личной стратегии Niko_ALT11" }
+
+      - name: Сборка установщика
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          & $iscc "installer\Aeroway.iss"
+          if ($LASTEXITCODE -ne 0) { throw "не собрался Aeroway-Setup" }
+          Get-ChildItem dist
+          if (-not (Test-Path "dist/Aeroway-Setup.exe")) { throw "нет dist/Aeroway-Setup.exe" }
+
+      - name: Загрузка установщика
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aeroway-Windows-Installers
+          path: dist/Aeroway-Setup.exe
+          if-no-files-found: error

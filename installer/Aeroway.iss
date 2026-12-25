@@ -1,20 +1,13 @@
-; Aeroway — Windows installer (Inno Setup 6)
-; Build: ..\build-installer.ps1
+; Aeroway — установщик Windows (Inno Setup 6)
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "3.0.0"
 #endif
-
 #ifndef SourceDir
   #define SourceDir "..\build\staging"
 #endif
-
 #ifndef OutputDir
   #define OutputDir "..\dist"
-#endif
-
-#ifndef Configuration
-  #define Configuration "Release"
 #endif
 
 [Setup]
@@ -33,13 +26,9 @@ PrivilegesRequired=admin
 OutputDir={#OutputDir}
 OutputBaseFilename=Aeroway-Setup
 SetupIconFile=..\Assets\app.ico
-Compression=lzma2/ultra64
+Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-WizardImageFile=..\Assets\installer-wizard.bmp
-WizardSmallImageFile=..\Assets\installer-small.bmp
-WizardImageBackColor=$050B1B
-WizardImageStretch=no
 UninstallDisplayName=Aeroway
 UninstallDisplayIcon={app}\Aeroway.exe
 MinVersion=10.0
@@ -53,57 +42,52 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительно:"; Flags: unchecked
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\zapret\lists"
+Type: filesandordirs; Name: "{app}\zapret\utils"
+Type: files; Name: "{app}\lists\*.backup"
+Type: files; Name: "{app}\windivert\README.md"
+Type: filesandordirs; Name: "{app}\windivert\upstream"
+Type: files; Name: "{autoprograms}\Aeroway Tauri.lnk"
+Type: files; Name: "{autodesktop}\Aeroway Tauri.lnk"
+Type: files; Name: "{autoprograms}\Aeroway Slint.lnk"
+Type: files; Name: "{autodesktop}\Aeroway Slint.lnk"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[InstallDelete]
-Type: files; Name: "{autoprograms}\Zapret UI.lnk"
-Type: files; Name: "{autodesktop}\Zapret UI.lnk"
 
 [Icons]
 Name: "{autoprograms}\Aeroway"; Filename: "{app}\Aeroway.exe"; IconFilename: "{app}\Aeroway.exe"; Comment: "Aeroway — обход блокировок Discord, YouTube и др."
 Name: "{autodesktop}\Aeroway"; Filename: "{app}\Aeroway.exe"; IconFilename: "{app}\Aeroway.exe"; Tasks: desktopicon; Comment: "Aeroway"
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Scripts\bootstrap-zapret.ps1"" -TargetDir ""{app}\zapret"""; StatusMsg: "Скачивание zapret (Flowseal)..."; Flags: waituntilterminated
 Filename: "{app}\Aeroway.exe"; Description: "Запустить Aeroway"; Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}\zapret"
-Type: filesandordirs; Name: "{app}\windivert"
-Type: filesandordirs; Name: "{app}\Assets"
-Type: filesandordirs; Name: "{app}\Scripts"
-Type: files; Name: "{app}\settings.json"
-
 [Code]
-function StopZapretBeforeUninstall(): Boolean;
+procedure CopyUserListsFrom(const SourceDir: String);
 var
-  ResultCode: Integer;
-  ScriptPath: String;
+  DestDir, Name: String;
+  FindRec: TFindRec;
 begin
-  ScriptPath := ExpandConstant('{app}\Scripts\stop-zapret-components.ps1');
-  if not FileExists(ScriptPath) then
-  begin
-    Result := True;
+  DestDir := ExpandConstant('{app}\lists');
+  if not DirExists(SourceDir) then
     Exit;
+  ForceDirectories(DestDir);
+  if FindFirst(SourceDir + '\*-user.txt', FindRec) then
+  begin
+    try
+      repeat
+        Name := FindRec.Name;
+        FileCopy(SourceDir + '\' + Name, DestDir + '\' + Name, False);
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
   end;
-  Result := ShellExec('runas',
-    ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ScriptPath + '"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  AppDir: String;
+procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurUninstallStep = usUninstall then
-    StopZapretBeforeUninstall();
-
-  if CurUninstallStep = usPostUninstall then
-  begin
-    AppDir := ExpandConstant('{app}');
-    if DirExists(AppDir) then
-      DelTree(AppDir, True, True, True);
-  end;
+  if CurStep = ssPostInstall then
+    CopyUserListsFrom(ExpandConstant('{localappdata}\Aeroway-Tauri\lists'));
 end;

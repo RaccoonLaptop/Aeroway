@@ -37,7 +37,7 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             if snap.bypass.running {
                 format!(
                     "Работает — {}",
-                    snap.bypass.strategy_name.unwrap_or_default()
+                    snap.bypass.strategy_name.clone().unwrap_or_default()
                 )
             } else {
                 "Остановлен".into()
@@ -56,9 +56,25 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             YoutubeWsMode::WsDisorder2 => 3,
         });
         let items = to_strategy_items(engine, selected_for_test);
-        let home_items = items.iter().take(5).cloned().collect::<Vec<_>>();
+        let filter = ui.get_filter_mode();
+        let visible = items
+            .iter()
+            .filter(|item| match filter {
+                1 => item.recommended,
+                2 => item.personal,
+                _ => true,
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        ui.set_strategy_count(items.len() as i32);
+        ui.set_selected_count(selected_for_test.len() as i32);
         ui.set_strategies(ModelRc::new(VecModel::from(items)));
-        ui.set_home_strategies(ModelRc::new(VecModel::from(home_items)));
+        ui.set_visible_strategies(ModelRc::new(VecModel::from(visible)));
+        if let Some(name) = snap.bypass.strategy_name.clone() {
+            ui.set_active_strategy(name.into());
+        } else {
+            ui.set_active_strategy(ui.get_selected_name());
+        }
         ui.set_list_names(ModelRc::new(VecModel::from(
             snap.lists
                 .into_iter()
@@ -90,7 +106,6 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             })
             .collect::<Vec<_>>();
         ui.set_results(ModelRc::new(VecModel::from(results)));
-        ui.set_test_running(snap.test.running);
         ui.set_test_message(snap.test.message.into());
         let progress = if snap.test.total == 0 {
             0.0
@@ -98,6 +113,7 @@ fn refresh(ui: &AerowayWindow, engine: &Engine, selected_for_test: &[String]) {
             snap.test.current_index as f32 / snap.test.total as f32
         };
         ui.set_test_progress(progress);
+        ui.set_test_percent((progress * 100.0).round() as i32);
         if let Some(current) = snap.test.current_strategy {
             ui.set_test_message(format!("Сейчас: {current}").into());
         }
@@ -142,6 +158,7 @@ fn main() -> anyhow::Result<()> {
         }
         if let Some(first) = snap.lists.first() {
             if let Ok(text) = engine.read_list(&first.name) {
+                ui.set_list_lines(text.lines().filter(|l| !l.trim().is_empty()).count() as i32);
                 ui.set_list_text(text.into());
             }
         }
@@ -269,6 +286,7 @@ fn main() -> anyhow::Result<()> {
                 let names = ui.get_list_names();
                 if let Some(name) = names.row_data(index as usize) {
                     if let Ok(text) = engine.read_list(name.as_str()) {
+                        ui.set_list_lines(text.lines().filter(|l| !l.trim().is_empty()).count() as i32);
                         ui.set_list_text(text.into());
                     }
                 }
@@ -286,6 +304,78 @@ fn main() -> anyhow::Result<()> {
                     match engine.write_list(name.as_str(), ui.get_list_text().as_str()) {
                         Ok(()) => toast(&ui, "Список сохранён"),
                         Err(err) => toast(&ui, &err.to_string()),
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_set_filter({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        let selected_for_test = selected_for_test.clone();
+        move |mode| {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_filter_mode(mode);
+                refresh(&ui, &engine, &selected_for_test.borrow());
+            }
+        }
+    });
+
+    ui.on_select_all_test({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        let selected_for_test = selected_for_test.clone();
+        move || {
+            if let Ok(snap) = engine.snapshot() {
+                *selected_for_test.borrow_mut() = snap.strategies.into_iter().map(|s| s.id).collect();
+            }
+            if let Some(ui) = ui.upgrade() {
+                refresh(&ui, &engine, &selected_for_test.borrow());
+            }
+        }
+    });
+
+    ui.on_select_popular_test({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        let selected_for_test = selected_for_test.clone();
+        move || {
+            if let Ok(snap) = engine.snapshot() {
+                *selected_for_test.borrow_mut() = snap
+                    .strategies
+                    .into_iter()
+                    .filter(|s| s.recommended || s.personal)
+                    .map(|s| s.id)
+                    .collect();
+            }
+            if let Some(ui) = ui.upgrade() {
+                refresh(&ui, &engine, &selected_for_test.borrow());
+            }
+        }
+    });
+
+    ui.on_clear_test({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        let selected_for_test = selected_for_test.clone();
+        move || {
+            selected_for_test.borrow_mut().clear();
+            if let Some(ui) = ui.upgrade() {
+                refresh(&ui, &engine, &selected_for_test.borrow());
+            }
+        }
+    });
+
+    ui.on_reset_list({
+        let ui = ui.as_weak();
+        let engine = engine.clone();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                let names = ui.get_list_names();
+                if let Some(name) = names.row_data(ui.get_list_index() as usize) {
+                    if let Ok(text) = engine.read_list(name.as_str()) {
+                        ui.set_list_text(text.into());
                     }
                 }
             }
@@ -329,7 +419,7 @@ fn main() -> anyhow::Result<()> {
             };
             if let Some(ui) = ui_weak.upgrade() {
                 toast(&ui, "Тест запущен");
-                ui.set_test_running(true);
+                ui.set_test_message("Тест запущен".into());
             }
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Runtime::new().expect("runtime");

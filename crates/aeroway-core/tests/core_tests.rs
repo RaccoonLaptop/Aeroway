@@ -37,6 +37,36 @@ fn catalog_contains_flowseal_and_niko() {
     assert_eq!(catalog.engine, "winws2");
     assert_eq!(catalog.flowseal, "2.0.0");
     assert_eq!(catalog.strategies.len(), 25);
+    assert_eq!(catalog.strategies[0].id, "niko-alt11");
+    for id in [
+        "general",
+        "general-alt",
+        "general-alt2",
+        "general-alt3",
+        "general-alt4",
+        "general-alt5",
+        "general-alt6",
+        "general-alt7",
+        "general-alt8",
+        "general-alt9",
+        "general-alt10",
+        "general-alt11",
+        "general-alt12",
+        "general-alt13",
+        "general-alt14",
+        "general-exp",
+        "general-fake-tls-auto",
+        "general-fake-tls-auto-alt",
+        "general-fake-tls-auto-alt2",
+        "general-fake-tls-auto-alt3",
+        "general-fake-tls-auto-alt4",
+        "general-simple-fake",
+        "general-simple-fake-alt",
+        "general-simple-fake-alt2",
+        "niko-alt11",
+    ] {
+        assert!(catalog.get(id).is_ok(), "нет стратегии {id}");
+    }
     assert!(catalog.get("general").is_ok());
     assert!(catalog.get("general-alt14").is_ok());
     assert!(catalog.get("general-exp").is_ok());

@@ -22,6 +22,9 @@ impl AerowayPaths {
     pub fn discover() -> Result<Self> {
         let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
         let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
+        if exe_dir.join("strategies.json").exists() {
+            return Self::from_install_dir(exe_dir);
+        }
         Self::from_install_dir(find_install_dir(&exe_dir)?)
     }
 

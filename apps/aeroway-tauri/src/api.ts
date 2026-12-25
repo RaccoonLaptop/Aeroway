@@ -62,39 +62,31 @@ export type Snapshot = {
   test: TestProgress;
 };
 
-const mockStrategies: Strategy[] = [
-  {
-    id: "general",
-    name: "general",
-    description: "Базовая стратегия Flowseal: multisplit для TLS и fake для QUIC.",
-    tags: ["flowseal", "базовая"],
-    recommended: true,
-    personal: false,
-  },
-  {
-    id: "niko-alt11",
-    name: "Niko_ALT11",
-    description: "Личная авторская стратегия Niko на синтаксисе winws2.",
-    tags: ["личная", "авторская"],
-    recommended: true,
-    personal: true,
-  },
-  {
-    id: "general-simple-fake",
-    name: "general (SIMPLE FAKE)",
-    description: "Упрощённые fake-пакеты и hostfakesplit для Youtube.",
-    tags: ["flowseal"],
-    recommended: true,
-    personal: false,
-  },
-];
+let mockStrategies: Strategy[] = [];
+let strategiesLoaded = false;
+
+async function loadMockStrategies(): Promise<Strategy[]> {
+  if (strategiesLoaded && mockStrategies.length > 0) {
+    return mockStrategies;
+  }
+  const response = await fetch("/strategies.json");
+  const catalog = (await response.json()) as { strategies: Strategy[] };
+  mockStrategies = [...catalog.strategies].sort((a, b) => {
+    if (a.personal !== b.personal) return a.personal ? -1 : 1;
+    if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
+    return a.name.localeCompare(b.name, "ru", { numeric: true });
+  });
+  strategiesLoaded = true;
+  mockSnap.strategies = mockStrategies;
+  return mockStrategies;
+}
 
 let mockSnap: Snapshot = {
   version: "3.0.0",
   flowseal: "2.0.0",
   elevated: true,
   settings: {
-    last_strategy: "general",
+    last_strategy: "niko-alt11",
     youtube_ws: "ws-disorder",
     hide_windivert: false,
     autostart: false,
@@ -102,9 +94,14 @@ let mockSnap: Snapshot = {
   },
   strategies: mockStrategies,
   lists: [
-    { name: "list-general-user.txt", user_editable: true, protected: false },
+    { name: "ipset-all.txt", user_editable: true, protected: true },
+    { name: "ipset-exclude-user.txt", user_editable: true, protected: false },
+    { name: "ipset-exclude.txt", user_editable: true, protected: true },
     { name: "list-exclude-user.txt", user_editable: true, protected: false },
+    { name: "list-exclude.txt", user_editable: true, protected: true },
+    { name: "list-general-user.txt", user_editable: true, protected: false },
     { name: "list-general.txt", user_editable: true, protected: true },
+    { name: "list-google.txt", user_editable: true, protected: true },
   ],
   bypass: { running: false, strategy_id: null, strategy_name: null },
   youtube_ws: "ws-disorder",
@@ -127,6 +124,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     const { invoke } = await import("@tauri-apps/api/core");
     return invoke<T>(cmd, args);
   }
+  await loadMockStrategies();
   return mockInvoke<T>(cmd, args);
 }
 

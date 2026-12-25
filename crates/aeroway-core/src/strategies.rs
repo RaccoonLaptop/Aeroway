@@ -38,6 +38,26 @@ fn default_engine() -> String {
     "winws2".into()
 }
 
+fn natural_key(name: &str) -> String {
+    let mut out = String::new();
+    let mut digits = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else {
+            if !digits.is_empty() {
+                out.push_str(&format!("{digits:0>4}"));
+                digits.clear();
+            }
+            out.extend(ch.to_lowercase());
+        }
+    }
+    if !digits.is_empty() {
+        out.push_str(&format!("{digits:0>4}"));
+    }
+    out
+}
+
 impl StrategyCatalog {
     pub fn load(path: &Path) -> Result<Self> {
         let text = fs::read_to_string(path)
@@ -63,6 +83,13 @@ impl StrategyCatalog {
                 )));
             }
         }
+        let mut catalog = catalog;
+        catalog.strategies.sort_by(|a, b| {
+            b.personal
+                .cmp(&a.personal)
+                .then_with(|| b.recommended.cmp(&a.recommended))
+                .then_with(|| natural_key(&a.name).cmp(&natural_key(&b.name)))
+        });
         Ok(catalog)
     }
 

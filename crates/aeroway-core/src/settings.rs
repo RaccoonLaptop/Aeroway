@@ -21,7 +21,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            last_strategy: "general".into(),
+            last_strategy: "niko-alt11".into(),
             youtube_ws: YoutubeWsMode::WsDisorder,
             hide_windivert: false,
             autostart: false,

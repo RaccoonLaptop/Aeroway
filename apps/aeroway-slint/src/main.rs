@@ -656,6 +656,20 @@ fn main() -> anyhow::Result<()> {
         eprintln!("не удалось создать значок в трее: {err}");
     }
 
+    let pulse_timer = slint::Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        pulse_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(900),
+            move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_pulse(!ui.get_pulse());
+                }
+            },
+        );
+    }
+
     let tray_timer = slint::Timer::default();
     {
         let ui_weak = ui.as_weak();

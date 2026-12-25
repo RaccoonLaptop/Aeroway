@@ -14,6 +14,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Restore, build, and test
-    uses: ./.github/workflows/build-test.yml
+  rust-tests:
+    name: Тесты ядра Aeroway
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: cargo test
+        run: cargo test -p aeroway-core --locked
+
+      - name: cargo clippy
+        run: cargo clippy -p aeroway-core --all-targets -- -D warnings

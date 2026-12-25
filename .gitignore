@@ -5,6 +5,11 @@
 *.suo
 *.cache
 *.log
+/target/
+**/node_modules/
+apps/aeroway-tauri/dist/
+apps/aeroway-tauri/src-tauri/gen/
+agent-tools-strategies/
 
 # IDE
 .vs/

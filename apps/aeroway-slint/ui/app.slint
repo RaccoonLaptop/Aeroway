@@ -1,0 +1,376 @@
+import { Button, ComboBox, LineEdit, TextEdit, CheckBox, ScrollView, VerticalBox, HorizontalBox, Switch } from "std-widgets.slint";
+
+export struct StrategyItem {
+    id: string,
+    name: string,
+    description: string,
+    personal: bool,
+    recommended: bool,
+    selected-for-test: bool,
+}
+
+export struct ResultItem {
+    id: string,
+    name: string,
+    badges: string,
+    ping: string,
+    score: string,
+}
+
+export component AerowayWindow inherits Window {
+    in-out property <int> page: 0;
+    in-out property <bool> running: false;
+    in-out property <string> status-text: "Остановлен";
+    in-out property <string> version-text: "v3.0.0 · Flowseal 2.0.0";
+    in-out property <[StrategyItem]> strategies;
+    in-out property <string> selected-id: "general";
+    in-out property <string> selected-name: "general";
+    in-out property <bool> autostart: false;
+    in-out property <bool> hide-windivert: false;
+    in-out property <bool> run-as-service: false;
+    in-out property <string> youtube-ws: "ws-disorder";
+    in-out property <[string]> youtube-modes: ["disabled", "ws-fake", "ws-disorder", "ws-disorder2"];
+    in-out property <int> youtube-index: 2;
+    in-out property <[string]> list-names;
+    in-out property <int> list-index: 0;
+    in-out property <string> list-text;
+    in-out property <string> test-mode: "quick";
+    in-out property <string> test-message: "Тест ещё не запускался";
+    in-out property <float> test-progress: 0;
+    in-out property <bool> test-running: false;
+    in-out property <[ResultItem]> results;
+    in-out property <string> diagnostics-text: "";
+    in-out property <string> toast-text: "";
+    in-out property <bool> toast-visible: false;
+
+    callback navigate(int);
+    callback toggle-connect();
+    callback select-strategy(string);
+    callback apply-strategy(string);
+    callback set-autostart(bool);
+    callback set-hide(bool);
+    callback set-service(bool);
+    callback set-youtube(int);
+    callback select-list(int);
+    callback save-list();
+    callback start-test(string);
+    callback stop-test();
+    callback toggle-test-strategy(string);
+    callback apply-result(string);
+    callback run-diagnostics();
+    callback check-updates();
+
+    title: "Aeroway";
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    background: #050b1b;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    HorizontalLayout {
+        Rectangle {
+            width: 240px;
+            background: #07101c;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Image {
+                        source: @image-url("../assets/icon.png");
+                        width: 42px;
+                        height: 42px;
+                    }
+                    VerticalLayout {
+                        Text { text: "Aeroway"; color: #f4e7c6; font-size: 22px; font-weight: 700; }
+                        Text { text: "Автор: Niko"; color: #c9b896; font-size: 12px; }
+                    }
+                }
+                for item[index] in ["Главная", "Стратегии", "Тест стратегий", "Списки", "Сервис", "Настройки"]: Rectangle {
+                    height: 42px;
+                    border-radius: 12px;
+                    background: root.page == index ? #1a4068 : transparent;
+                    animate background { duration: 160ms; }
+                    Text {
+                        text: item;
+                        color: root.page == index ? #e0b240 : #f4e7c6;
+                        x: 14px;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.navigate(index); } }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Rectangle {
+                    height: 78px;
+                    border-radius: 14px;
+                    background: #101828;
+                    border-width: 1px;
+                    border-color: #2a4d73;
+                    VerticalLayout {
+                        padding: 10px;
+                        Text { text: root.status-text; color: #c9b896; }
+                        Text { text: root.version-text; color: #c9b896; font-size: 12px; }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            background: #050b1b;
+            horizontal-stretch: 1;
+            if root.page == 0: VerticalLayout {
+                padding: 36px;
+                alignment: center;
+                spacing: 18px;
+                Text { text: "Aeroway"; color: #f4e7c6; font-size: 28px; horizontal-alignment: center; }
+                Text { text: "Выберите стратегию и нажмите кнопку подключения"; color: #c9b896; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    for strategy in root.strategies: Rectangle {
+                        min-width: 140px;
+                        height: 48px;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: strategy.id == root.selected-id ? #e0b240 : #2a4d73;
+                        background: #0c1628;
+                        Text { text: strategy.name; color: #f4e7c6; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.select-strategy(strategy.id); } }
+                    }
+                }
+                Rectangle {
+                    width: 240px;
+                    height: 64px;
+                    border-radius: 32px;
+                    background: root.running ? #14261c : #e0b240;
+                    border-width: root.running ? 2px : 0px;
+                    border-color: #8fd460;
+                    animate background { duration: 220ms; }
+                    Text {
+                        text: root.running ? "ОСТАНОВИТЬ" : "ПОДКЛЮЧИТЬ";
+                        color: root.running ? #8fd460 : #050b1b;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.toggle-connect(); } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Text { text: "Автозапуск"; color: #f4e7c6; vertical-alignment: center; }
+                    Switch {
+                        checked: root.autostart;
+                        toggled => { root.set-autostart(self.checked); }
+                    }
+                }
+            }
+
+            if root.page == 1: ScrollView {
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 12px;
+                    Text { text: "Стратегии"; color: #f4e7c6; font-size: 28px; }
+                    Text { text: "Готовые конфиги Flowseal 2.0.0 и личная стратегия Niko_ALT11 на winws2."; color: #c9b896; }
+                    for strategy in root.strategies: Rectangle {
+                        height: 118px;
+                        border-radius: 16px;
+                        background: #0d2240;
+                        border-width: 1px;
+                        border-color: #2a4d73;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                Text { text: strategy.name; color: #f4e7c6; font-weight: 700; }
+                                Text { text: strategy.personal ? "личная" : (strategy.recommended ? "рекомендуем" : ""); color: #e0b240; }
+                            }
+                            Text { text: strategy.description; color: #c9b896; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button { text: "Выбрать"; clicked => { root.select-strategy(strategy.id); } }
+                                Button { text: "Применить"; primary: true; clicked => { root.apply-strategy(strategy.id); } }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.page == 2: VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                Text { text: "Тест стратегий"; color: #f4e7c6; font-size: 28px; }
+                Text { text: "Прямые HTTPS/TLS-проверки и ping без PowerShell и bat-файлов."; color: #c9b896; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { text: "Быстрый тест"; clicked => { root.start-test("quick"); } }
+                    Button { text: "Полный тест"; clicked => { root.start-test("full"); } }
+                    Button { text: "Стоп"; clicked => { root.stop-test(); } }
+                }
+                Rectangle {
+                    height: 10px;
+                    border-radius: 6px;
+                    background: #0a1c34;
+                    Rectangle {
+                        x: 0;
+                        height: 10px;
+                        width: parent.width * root.test-progress;
+                        background: #e0b240;
+                        border-radius: 6px;
+                        animate width { duration: 180ms; }
+                    }
+                }
+                Text { text: root.test-message; color: #c9b896; }
+                ScrollView {
+                    height: 150px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        for strategy in root.strategies: HorizontalLayout {
+                            CheckBox {
+                                text: strategy.name;
+                                checked: strategy.selected-for-test;
+                                toggled => { root.toggle-test-strategy(strategy.id); }
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 8px;
+                        for row in root.results: Rectangle {
+                            height: 64px;
+                            border-radius: 12px;
+                            background: #0d2240;
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 10px;
+                                Text { text: row.name; color: #f4e7c6; width: 180px; vertical-alignment: center; }
+                                Text { text: row.badges; color: #8fd460; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: row.ping; color: #c9b896; width: 80px; vertical-alignment: center; }
+                                Button { text: "Применить"; clicked => { root.apply-result(row.id); } }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.page == 3: VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                Text { text: "Списки"; color: #f4e7c6; font-size: 28px; }
+                ComboBox {
+                    model: root.list-names;
+                    current-index <=> root.list-index;
+                    selected => { root.select-list(self.current-index); }
+                }
+                TextEdit { text <=> root.list-text; }
+                Button { text: "Сохранить"; primary: true; clicked => { root.save-list(); } }
+            }
+
+            if root.page == 4: ScrollView {
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 12px;
+                    Text { text: "Сервис"; color: #f4e7c6; font-size: 28px; }
+                    Rectangle {
+                        height: 120px;
+                        border-radius: 16px;
+                        background: #0d2240;
+                        VerticalLayout {
+                            padding: 14px;
+                            Text { text: "YouTube WS"; color: #f4e7c6; font-weight: 700; }
+                            Text { text: "По умолчанию ws-disorder. Применяется при перезапуске обхода."; color: #c9b896; }
+                            ComboBox {
+                                model: root.youtube-modes;
+                                current-index <=> root.youtube-index;
+                                selected => { root.set-youtube(self.current-index); }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 90px;
+                        border-radius: 16px;
+                        background: #0d2240;
+                        HorizontalLayout {
+                            padding: 14px;
+                            VerticalLayout {
+                                Text { text: "Скрыть WinDivert от античита"; color: #f4e7c6; font-weight: 700; }
+                                Text { text: "Служба Monkey. По умолчанию выключено."; color: #c9b896; }
+                            }
+                            Switch { checked: root.hide-windivert; toggled => { root.set-hide(self.checked); } }
+                        }
+                    }
+                    Rectangle {
+                        height: 90px;
+                        border-radius: 16px;
+                        background: #0d2240;
+                        HorizontalLayout {
+                            padding: 14px;
+                            VerticalLayout {
+                                Text { text: "Служба Windows"; color: #f4e7c6; font-weight: 700; }
+                                Text { text: "Запускать winws2 как службу zapret."; color: #c9b896; }
+                            }
+                            Switch { checked: root.run-as-service; toggled => { root.set-service(self.checked); } }
+                        }
+                    }
+                    Rectangle {
+                        min-height: 140px;
+                        border-radius: 16px;
+                        background: #0d2240;
+                        VerticalLayout {
+                            padding: 14px;
+                            Text { text: "Диагностика"; color: #f4e7c6; font-weight: 700; }
+                            Button { text: "Запустить диагностику"; clicked => { root.run-diagnostics(); } }
+                            Text { text: root.diagnostics-text; color: #c9b896; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+
+            if root.page == 5: VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                Text { text: "Настройки"; color: #f4e7c6; font-size: 28px; }
+                Rectangle {
+                    height: 90px;
+                    border-radius: 16px;
+                    background: #0d2240;
+                    HorizontalLayout {
+                        padding: 14px;
+                        Text { text: "Автозапуск с Windows"; color: #f4e7c6; vertical-alignment: center; }
+                        Switch { checked: root.autostart; toggled => { root.set-autostart(self.checked); } }
+                    }
+                }
+                Rectangle {
+                    height: 110px;
+                    border-radius: 16px;
+                    background: #0d2240;
+                    VerticalLayout {
+                        padding: 14px;
+                        Text { text: "Обновления"; color: #f4e7c6; font-weight: 700; }
+                        Text { text: "Проверка через update.json."; color: #c9b896; }
+                        Button { text: "Проверить обновления"; clicked => { root.check-updates(); } }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.toast-visible: Rectangle {
+        x: parent.width - 320px;
+        y: parent.height - 80px;
+        width: 290px;
+        height: 52px;
+        border-radius: 12px;
+        background: #0d2240;
+        border-width: 1px;
+        border-color: #e0b240;
+        Text {
+            text: root.toast-text;
+            color: #f4e7c6;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

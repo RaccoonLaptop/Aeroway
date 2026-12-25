@@ -1,0 +1,104 @@
+name: Windows-установщики
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-installers:
+    name: Сборка Aeroway-Tauri-Setup и Aeroway-Slint-Setup
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/aeroway-tauri/package-lock.json
+
+      - name: Тесты ядра
+        run: cargo test -p aeroway-core --locked
+
+      - name: Clippy
+        run: cargo clippy -p aeroway-core --all-targets -- -D warnings
+
+      - name: Сборка фронтенда Tauri
+        working-directory: apps/aeroway-tauri
+        run: |
+          npm ci
+          npm run build
+
+      - name: Сборка Tauri
+        run: cargo build -p aeroway-tauri --release --locked
+
+      - name: Сборка Slint
+        run: cargo build -p aeroway-slint --release --locked
+
+      - name: Установка Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe не найден" }
+
+      - name: Подготовка файлов установщиков
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Stage-App($name, $exeSrc, $exeDst) {
+            $stage = "build/$name-staging"
+            if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+            New-Item -ItemType Directory -Path $stage | Out-Null
+            Copy-Item $exeSrc "$stage/$exeDst"
+            Copy-Item "packaging/strategies.json" "$stage/strategies.json"
+            New-Item -ItemType Directory -Path "$stage/zapret" | Out-Null
+            Copy-Item "packaging/zapret/bin" "$stage/zapret/bin" -Recurse
+            Copy-Item "packaging/zapret/lua" "$stage/zapret/lua" -Recurse
+            Copy-Item "packaging/zapret/lists" "$stage/zapret/lists" -Recurse
+            Copy-Item "packaging/zapret/utils" "$stage/zapret/utils" -Recurse
+            Copy-Item "packaging/windivert" "$stage/windivert" -Recurse
+            Copy-Item "packaging/lists" "$stage/lists" -Recurse
+            if (Test-Path "$stage/zapret/bin/winws.exe") { throw "winws.exe не должен попадать в установщик" }
+            if (-not (Test-Path "$stage/zapret/bin/winws2.exe")) { throw "нет winws2.exe" }
+            if (-not (Test-Path "$stage/strategies.json")) { throw "нет strategies.json" }
+            if (-not (Test-Path "$stage/windivert/hide/Monkey64.sys")) { throw "нет пакета Monkey" }
+          }
+          Stage-App "tauri" "target/release/aeroway-tauri.exe" "Aeroway-Tauri.exe"
+          Stage-App "slint" "target/release/aeroway-slint.exe" "Aeroway-Slint.exe"
+
+      - name: Сборка установщиков
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          & $iscc "installer\Aeroway-Tauri.iss"
+          if ($LASTEXITCODE -ne 0) { throw "не собрался Aeroway-Tauri-Setup" }
+          & $iscc "installer\Aeroway-Slint.iss"
+          if ($LASTEXITCODE -ne 0) { throw "не собрался Aeroway-Slint-Setup" }
+          Get-ChildItem dist
+
+      - name: Загрузка установщиков
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aeroway-Windows-Installers
+          path: |
+            dist/Aeroway-Tauri-Setup.exe
+            dist/Aeroway-Slint-Setup.exe
+          if-no-files-found: error

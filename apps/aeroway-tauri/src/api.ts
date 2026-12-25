@@ -1,0 +1,245 @@
+export type Strategy = {
+  id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  recommended: boolean;
+  personal: boolean;
+};
+
+export type BypassStatus = {
+  running: boolean;
+  strategy_id: string | null;
+  strategy_name: string | null;
+};
+
+export type TargetCheck = {
+  key: string;
+  group: string;
+  ok: boolean;
+  latency_ms: number | null;
+  ping_ms: number | null;
+  detail: string;
+};
+
+export type StrategyTestResult = {
+  strategy_id: string;
+  strategy_name: string;
+  score: number;
+  ok_count: number;
+  fail_count: number;
+  avg_latency_ms: number | null;
+  checks: TargetCheck[];
+};
+
+export type TestProgress = {
+  running: boolean;
+  cancelled: boolean;
+  finished: boolean;
+  current_strategy: string | null;
+  current_index: number;
+  total: number;
+  results: StrategyTestResult[];
+  message: string;
+};
+
+export type Snapshot = {
+  version: string;
+  flowseal: string;
+  elevated: boolean;
+  settings: {
+    last_strategy: string;
+    youtube_ws: string;
+    hide_windivert: boolean;
+    autostart: boolean;
+    run_as_service: boolean;
+  };
+  strategies: Strategy[];
+  lists: { name: string; user_editable: boolean; protected: boolean }[];
+  bypass: BypassStatus;
+  youtube_ws: string;
+  hide_windivert: boolean;
+  test: TestProgress;
+};
+
+const mockStrategies: Strategy[] = [
+  {
+    id: "general",
+    name: "general",
+    description: "Базовая стратегия Flowseal: multisplit для TLS и fake для QUIC.",
+    tags: ["flowseal", "базовая"],
+    recommended: true,
+    personal: false,
+  },
+  {
+    id: "niko-alt11",
+    name: "Niko_ALT11",
+    description: "Личная авторская стратегия Niko на синтаксисе winws2.",
+    tags: ["личная", "авторская"],
+    recommended: true,
+    personal: true,
+  },
+  {
+    id: "general-simple-fake",
+    name: "general (SIMPLE FAKE)",
+    description: "Упрощённые fake-пакеты и hostfakesplit для Youtube.",
+    tags: ["flowseal"],
+    recommended: true,
+    personal: false,
+  },
+];
+
+let mockSnap: Snapshot = {
+  version: "3.0.0",
+  flowseal: "2.0.0",
+  elevated: true,
+  settings: {
+    last_strategy: "general",
+    youtube_ws: "ws-disorder",
+    hide_windivert: false,
+    autostart: false,
+    run_as_service: false,
+  },
+  strategies: mockStrategies,
+  lists: [
+    { name: "list-general-user.txt", user_editable: true, protected: false },
+    { name: "list-exclude-user.txt", user_editable: true, protected: false },
+    { name: "list-general.txt", user_editable: true, protected: true },
+  ],
+  bypass: { running: false, strategy_id: null, strategy_name: null },
+  youtube_ws: "ws-disorder",
+  hide_windivert: false,
+  test: {
+    running: false,
+    cancelled: false,
+    finished: false,
+    current_strategy: null,
+    current_index: 0,
+    total: 0,
+    results: [],
+    message: "",
+  },
+};
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const tauri = (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  if (tauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<T>(cmd, args);
+  }
+  return mockInvoke<T>(cmd, args);
+}
+
+function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
+  switch (cmd) {
+    case "snapshot":
+      return structuredClone(mockSnap) as T;
+    case "start_bypass": {
+      const id = String(args?.strategyId ?? args?.strategy_id ?? "general");
+      const strategy = mockSnap.strategies.find((s) => s.id === id);
+      mockSnap.bypass = {
+        running: true,
+        strategy_id: id,
+        strategy_name: strategy?.name ?? id,
+      };
+      mockSnap.settings.last_strategy = id;
+      return structuredClone(mockSnap.bypass) as T;
+    }
+    case "stop_bypass":
+      mockSnap.bypass = { running: false, strategy_id: null, strategy_name: null };
+      return structuredClone(mockSnap.bypass) as T;
+    case "set_youtube_ws":
+      mockSnap.youtube_ws = String(args?.mode ?? "ws-disorder");
+      mockSnap.settings.youtube_ws = mockSnap.youtube_ws;
+      return undefined as T;
+    case "set_hide_windivert":
+      mockSnap.hide_windivert = Boolean(args?.hide);
+      mockSnap.settings.hide_windivert = mockSnap.hide_windivert;
+      return undefined as T;
+    case "set_autostart":
+      mockSnap.settings.autostart = Boolean(args?.enabled);
+      return undefined as T;
+    case "set_run_as_service":
+      mockSnap.settings.run_as_service = Boolean(args?.enabled);
+      return undefined as T;
+    case "read_list":
+      return "domain.example.abc\n" as T;
+    case "write_list":
+      return undefined as T;
+    case "diagnostics":
+      return {
+        elevated: true,
+        winws2_present: true,
+        lists_present: true,
+        lua_present: true,
+        notes: ["Проверка в браузере: ядро Tauri недоступно, показан макет."],
+      } as T;
+    case "test_progress":
+      return structuredClone(mockSnap.test) as T;
+    case "cancel_test":
+      mockSnap.test.running = false;
+      mockSnap.test.cancelled = true;
+      mockSnap.test.message = "Тест остановлен";
+      return undefined as T;
+    case "run_test":
+      mockSnap.test = {
+        running: false,
+        cancelled: false,
+        finished: true,
+        current_strategy: null,
+        current_index: 2,
+        total: 2,
+        message: "Тест завершён",
+        results: [
+          {
+            strategy_id: "niko-alt11",
+            strategy_name: "Niko_ALT11",
+            score: 360,
+            ok_count: 4,
+            fail_count: 0,
+            avg_latency_ms: 84,
+            checks: [
+              { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200" },
+              { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 91, ping_ms: 38, detail: "HTTP 200" },
+              { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 66, ping_ms: 22, detail: "HTTP 200" },
+            ],
+          },
+          {
+            strategy_id: "general",
+            strategy_name: "general",
+            score: 180,
+            ok_count: 2,
+            fail_count: 2,
+            avg_latency_ms: 140,
+            checks: [
+              { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200" },
+              { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "timeout" },
+            ],
+          },
+        ],
+      };
+      return structuredClone(mockSnap.test) as T;
+    case "check_update":
+      return null as T;
+    default:
+      throw new Error(`unknown command ${cmd}`);
+  }
+}
+
+export const api = {
+  snapshot: () => invoke<Snapshot>("snapshot"),
+  start: (strategyId: string) => invoke<BypassStatus>("start_bypass", { strategyId }),
+  stop: () => invoke<BypassStatus>("stop_bypass"),
+  setYoutubeWs: (mode: string) => invoke<void>("set_youtube_ws", { mode }),
+  setHideWinDivert: (hide: boolean) => invoke<void>("set_hide_windivert", { hide }),
+  setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
+  setRunAsService: (enabled: boolean) => invoke<void>("set_run_as_service", { enabled }),
+  readList: (name: string) => invoke<string>("read_list", { name }),
+  writeList: (name: string, contents: string) => invoke<void>("write_list", { name, contents }),
+  diagnostics: () => invoke<Record<string, unknown>>("diagnostics"),
+  testProgress: () => invoke<TestProgress>("test_progress"),
+  cancelTest: () => invoke<void>("cancel_test"),
+  runTest: (mode: "quick" | "full", strategyIds: string[]) =>
+    invoke<TestProgress>("run_test", { request: { mode, strategy_ids: strategyIds } }),
+  checkUpdate: () => invoke<{ version: string; installerUrl: string } | null>("check_update"),
+};

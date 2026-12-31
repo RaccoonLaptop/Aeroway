@@ -194,6 +194,9 @@ async function main() {
           if (!(await page.locator(".home-center").count())) {
             throw new Error("на Главной нет центрирующего блока");
           }
+          if (!(await page.locator("canvas.home-backdrop").count())) {
+            throw new Error("на Главной нет графика скорости");
+          }
         } else {
           await page.waitForSelector(".page-title", { timeout: 8000 });
         }

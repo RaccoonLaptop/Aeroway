@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Snapshot } from "./api";
 
 type Sample = Snapshot["net"]["samples"][number];
+type Point = { x: number; y: number };
 
 const WINDOW_MS = 60_000;
 
@@ -40,10 +41,21 @@ function crest(flow: number, milliseconds: number) {
   return base * pump;
 }
 
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const snapRef = useRef(props.snap);
   const flowRef = useRef(0);
+  const chartRef = useRef({
+    liveBytes: 0,
+    ceiling: 10,
+    sampleNow: props.snap.net.now_ms,
+    sampleTick: props.snap.net.samples.at(-1)?.tick_ms ?? props.snap.net.now_ms,
+    receivedAt: 0,
+  });
   snapRef.current = props.snap;
 
   useEffect(() => {
@@ -56,18 +68,20 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
     let frame = 0;
     let last = performance.now();
     const started = performance.now();
+    chartRef.current.receivedAt = performance.now();
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    const draw = (now: number) => {
-      if (document.hidden) {
-        frame = requestAnimationFrame(draw);
-        return;
-      }
-      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    const paint = (now: number, animate: boolean) => {
+      const dt = animate ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
       last = now;
       const snap = snapRef.current;
       const running = snap.bypass.running;
       const target = running ? Math.min(1, Math.max(0, snap.net.flow)) : 0;
-      flowRef.current += (target - flowRef.current) * (1 - Math.exp(-dt * 4));
+      if (animate) {
+        flowRef.current += (target - flowRef.current) * (1 - Math.exp(-dt * 4));
+      } else {
+        flowRef.current = target;
+      }
 
       const parent = canvas.parentElement;
       const width = parent?.clientWidth ?? canvas.clientWidth;
@@ -87,9 +101,9 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
       const timeMs = now - started;
       const flow = flowRef.current;
       const speed = running ? 1.05 : 0.07;
-      const amplitude = running ? crest(flow, timeMs) : 3;
+      const amplitude = running ? crest(flow, animate ? timeMs : 0) : 3;
       const alpha = running ? 34 : 10;
-      const t = (timeMs / 1000) * speed;
+      const t = (animate ? timeMs / 1000 : 0) * speed;
       for (let wave = 0; wave < 4; wave += 1) {
         ctx.beginPath();
         ctx.moveTo(0, height);
@@ -104,12 +118,46 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
         ctx.fill();
       }
 
-      drawRateChart(ctx, width, height, snap.net.samples, snap.net.now_ms);
+      drawRateChart(ctx, width, height, snap.net.samples, snap.net.now_ms, now, dt, animate, chartRef.current);
+    };
+
+    const stop = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    };
+
+    const draw = (now: number) => {
+      frame = 0;
+      if (document.hidden || prefersReducedMotion()) {
+        paint(now, false);
+        return;
+      }
+      paint(now, true);
       frame = requestAnimationFrame(draw);
     };
 
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const resume = () => {
+      last = performance.now();
+      chartRef.current.receivedAt = performance.now();
+      chartRef.current.sampleNow = snapRef.current.net.now_ms;
+      chartRef.current.sampleTick = snapRef.current.net.samples.at(-1)?.tick_ms ?? snapRef.current.net.now_ms;
+      stop();
+      if (document.hidden || prefersReducedMotion()) {
+        paint(performance.now(), false);
+        return;
+      }
+      frame = requestAnimationFrame(draw);
+    };
+
+    const onVisibility = () => resume();
+    document.addEventListener("visibilitychange", onVisibility);
+    motion.addEventListener("change", resume);
+    resume();
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+      motion.removeEventListener("change", resume);
+    };
   }, [props.active]);
 
   if (!props.active) return null;
@@ -122,6 +170,10 @@ function drawRateChart(
   height: number,
   samples: Sample[],
   snapshotNow: number,
+  frameNow: number,
+  dt: number,
+  animate: boolean,
+  chart: { liveBytes: number; ceiling: number; sampleNow: number; sampleTick: number; receivedAt: number },
 ) {
   if (width < 160 || height < 80) return;
   const inset = 16;
@@ -132,17 +184,28 @@ function drawRateChart(
   const plotTop = height - band + 6;
   if (plotRight - plotLeft < 40 || plotBottom - plotTop < 16) return;
 
-  const now = snapshotNow;
+  const latestTick = samples.at(-1)?.tick_ms ?? snapshotNow;
+  if (latestTick !== chart.sampleTick) {
+    chart.sampleTick = latestTick;
+    chart.sampleNow = snapshotNow;
+    chart.receivedAt = frameNow;
+  }
+  const elapsed = animate ? Math.max(0, frameNow - chart.receivedAt) : 0;
+  const now = (animate ? chart.sampleNow : snapshotNow) + elapsed;
+
   let peakBytes = 0;
   let currentBytes = 0;
   for (const sample of samples) {
-    const age = now - sample.tick_ms;
+    const age = snapshotNow - sample.tick_ms;
     if (age < 0 || age > WINDOW_MS) continue;
     currentBytes = sample.bytes_per_second;
     peakBytes = Math.max(peakBytes, sample.bytes_per_second);
   }
-  const ceiling = ceilingMegabits(megabitsFromBytes(peakBytes));
-  const ceilingBytes = ceiling * 1_000_000 / 8;
+  const targetCeiling = ceilingMegabits(megabitsFromBytes(peakBytes));
+  const ease = animate ? 1 - Math.exp(-dt * 7) : 1;
+  chart.liveBytes += (currentBytes - chart.liveBytes) * ease;
+  chart.ceiling += (targetCeiling - chart.ceiling) * ease;
+  const ceilingBytes = Math.max(0.001, chart.ceiling) * 1_000_000 / 8;
 
   ctx.strokeStyle = "rgba(201, 184, 150, 0.16)";
   ctx.lineWidth = 1;
@@ -155,7 +218,7 @@ function drawRateChart(
 
   ctx.fillStyle = "rgba(244, 231, 198, 0.92)";
   ctx.font = "12px Segoe UI, sans-serif";
-  ctx.fillText(formatScale(ceiling), plotRight + 8, plotTop + 4);
+  ctx.fillText(formatScale(targetCeiling), plotRight + 8, plotTop + 4);
   ctx.fillText("0", plotRight + 8, plotBottom + 4);
   ctx.fillStyle = "rgba(201, 184, 150, 0.78)";
   ctx.fillText("60 с", plotLeft, plotBottom + 16);
@@ -179,20 +242,31 @@ function drawRateChart(
   ctx.fillText(peak, plotLeft + 8, plotTop + 33);
 
   if (samples.length === 0 || ceilingBytes <= 0) return;
-  const points: { x: number; y: number }[] = [];
+  const visible: Sample[] = [];
   for (const sample of samples) {
     const age = now - sample.tick_ms;
-    if (age < 0 || age > WINDOW_MS) continue;
-    const x = plotRight - (age / WINDOW_MS) * (plotRight - plotLeft);
-    const unit = Math.min(1, Math.max(0, sample.bytes_per_second / ceilingBytes));
-    const y = plotBottom - unit * (plotBottom - plotTop);
-    points.push({ x, y });
+    if (age < -250 || age > WINDOW_MS + 250) continue;
+    visible.push(sample);
   }
+  const points: Point[] = visible.map((sample, index) => {
+    const age = now - sample.tick_ms;
+    const x = plotRight - (age / WINDOW_MS) * (plotRight - plotLeft);
+    const bytes = index === visible.length - 1 ? chart.liveBytes : sample.bytes_per_second;
+    const unit = Math.min(1, Math.max(0, bytes / ceilingBytes));
+    const y = plotBottom - unit * (plotBottom - plotTop);
+    return { x, y };
+  });
   if (points.length === 0) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(plotLeft, plotTop, plotRight - plotLeft, plotBottom - plotTop);
+  ctx.clip();
 
   ctx.beginPath();
   ctx.moveTo(points[0].x, plotBottom);
-  for (const point of points) ctx.lineTo(point.x, point.y);
+  ctx.lineTo(points[0].x, Math.min(plotBottom, Math.max(plotTop, points[0].y)));
+  traceSmoothCurve(ctx, points, plotTop, plotBottom);
   ctx.lineTo(points[points.length - 1].x, plotBottom);
   ctx.closePath();
   const fill = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
@@ -202,9 +276,37 @@ function drawRateChart(
   ctx.fill();
 
   ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+  ctx.moveTo(points[0].x, Math.min(plotBottom, Math.max(plotTop, points[0].y)));
+  traceSmoothCurve(ctx, points, plotTop, plotBottom);
   ctx.strokeStyle = "rgba(245, 196, 81, 0.95)";
   ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
   ctx.stroke();
+  ctx.restore();
+}
+
+function traceSmoothCurve(
+  ctx: CanvasRenderingContext2D,
+  points: Point[],
+  plotTop: number,
+  plotBottom: number,
+) {
+  const clampY = (value: number) => Math.min(plotBottom, Math.max(plotTop, value));
+  if (points.length === 1) return;
+  if (points.length === 2) {
+    ctx.lineTo(points[1].x, clampY(points[1].y));
+    return;
+  }
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const p0 = points[index - 1] ?? points[index];
+    const p1 = points[index];
+    const p2 = points[index + 1];
+    const p3 = points[index + 2] ?? p2;
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+    ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, clampY(p2.y));
+  }
 }

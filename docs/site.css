@@ -3,12 +3,12 @@
   --surface: #0d2240;
   --surface-light: #12355b;
   --border: #2a4d73;
-  --accent: #e0b240;
-  --accent-hover: #f0cc62;
+  --accent: #f5c451;
+  --accent-hover: #eab308;
   --success: #8fd460;
   --info: #7eb6ff;
-  --text: #f4e7c6;
-  --muted: #c9b896;
+  --text: #f8fafc;
+  --muted: #94a3b8;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --header-offset: 118px;
   color-scheme: dark;
@@ -28,7 +28,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: rgba(224, 178, 64, 0.35); color: #fff; }
+::selection { background: rgba(245, 196, 81, 0.35); color: #fff; }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-hover); }
@@ -362,13 +362,13 @@ html.lang-en [data-lang="ru"] { display: none !important; }
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 18px 18px 16px;
-  box-shadow: inset 0 1px 0 rgba(224, 178, 64, 0.18);
+  box-shadow: inset 0 1px 0 rgba(245, 196, 81, 0.18);
   transition: border-color 0.3s ease, background-color 0.3s ease;
 }
 
 @media (hover: hover) {
   .card:hover {
-    border-color: rgba(224, 178, 64, 0.55);
+    border-color: rgba(245, 196, 81, 0.55);
     background: var(--surface-light);
   }
 }
@@ -415,7 +415,7 @@ html.lang-en [data-lang="ru"] { display: none !important; }
 code {
   font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
   font-size: 0.9em;
-  background: rgba(224, 178, 64, 0.12);
+  background: rgba(245, 196, 81, 0.12);
   border-radius: 4px;
   padding: 0.05em 0.32em;
   overflow-wrap: anywhere;
@@ -463,7 +463,7 @@ pre code {
   height: 76px;
   border-radius: 20px;
   margin-bottom: 14px;
-  box-shadow: 0 0 0 6px rgba(224, 178, 64, 0.12);
+  box-shadow: 0 0 0 6px rgba(245, 196, 81, 0.12);
 }
 
 .narrow h1 {
@@ -477,7 +477,7 @@ pre code {
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 22px 22px 18px;
-  box-shadow: inset 0 1px 0 rgba(224, 178, 64, 0.2);
+  box-shadow: inset 0 1px 0 rgba(245, 196, 81, 0.2);
 }
 
 .thanks {

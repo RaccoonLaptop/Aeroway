@@ -193,6 +193,28 @@ fn parse_update_json_from_repo() {
     let text = std::fs::read_to_string(repo_root().join("update.json")).unwrap();
     let manifest = UpdateManifest::parse(&text).unwrap();
     assert!(!manifest.version.is_empty());
+    assert!(manifest.installer_url.ends_with("/Aeroway-Setup.exe"));
+    let packaged = std::fs::read_to_string(repo_root().join("packaging/update.json")).unwrap();
+    assert_eq!(
+        UpdateManifest::parse(&packaged).unwrap(),
+        manifest
+    );
+    assert!(is_newer("3.0.0", &manifest.version) || manifest.version == "3.0.0");
+}
+
+#[test]
+fn production_installer_keeps_v2120_app_id_and_cleans_csharp_files() {
+    let iss = std::fs::read_to_string(repo_root().join("installer/Aeroway.iss")).unwrap();
+    assert!(iss.contains("AppId={{8F4E2A91-3C7D-4B6E-9F12-0A1B2C3D4E5F}"));
+    assert!(iss.contains(r"DefaultDirName={localappdata}\Aeroway"));
+    assert!(iss.contains("OutputBaseFilename=Aeroway-Setup"));
+    assert!(iss.contains("CloseApplications=yes"));
+    assert!(iss.contains("winws2.exe"));
+    assert!(iss.contains(r"{app}\Aeroway.dll"));
+    assert!(iss.contains(r"{app}\Aeroway.deps.json"));
+    assert!(iss.contains(r"{app}\Aeroway.runtimeconfig.json"));
+    assert!(!iss.contains(r"{app}\settings.json"));
+    assert!(!iss.contains(r"{localappdata}\Aeroway\settings.json"));
 }
 
 #[test]

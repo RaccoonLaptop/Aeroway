@@ -1,6 +1,7 @@
 ; Aeroway — установщик Windows (Inno Setup 6)
 ; Продакшн: ISCC installer\Aeroway.iss
 ; Preview:  ISCC /DPreviewBuild installer\Aeroway.iss
+; AppId продакшна совпадает с Aeroway 2.1.20: {{8F4E2A91-3C7D-4B6E-9F12-0A1B2C3D4E5F}
 
 #ifndef AppVersion
   #define AppVersion "3.0.0"
@@ -47,10 +48,16 @@ SetupIconFile=..\Assets\app.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile=..\Assets\installer-wizard.bmp
+WizardSmallImageFile=..\Assets\installer-small.bmp
+WizardImageBackColor=$050B1B
 MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
+CloseApplications=yes
+CloseApplicationsFilter=Aeroway.exe,ZapretUI.exe,Aeroway-Dev.exe,winws.exe,winws2.exe,*.dll
+RestartApplications=no
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -69,6 +76,31 @@ Type: files; Name: "{autoprograms}\Aeroway Tauri.lnk"
 Type: files; Name: "{autodesktop}\Aeroway Tauri.lnk"
 Type: files; Name: "{autoprograms}\Aeroway Slint.lnk"
 Type: files; Name: "{autodesktop}\Aeroway Slint.lnk"
+Type: files; Name: "{autoprograms}\Zapret UI.lnk"
+Type: files; Name: "{autodesktop}\Zapret UI.lnk"
+Type: files; Name: "{app}\Aeroway.dll"
+Type: files; Name: "{app}\Aeroway.deps.json"
+Type: files; Name: "{app}\Aeroway.runtimeconfig.json"
+Type: files; Name: "{app}\Aeroway.pdb"
+Type: files; Name: "{app}\ZapretUI.exe"
+Type: files; Name: "{app}\ZapretUI.dll"
+Type: files; Name: "{app}\ZapretUI.deps.json"
+Type: files; Name: "{app}\ZapretUI.runtimeconfig.json"
+Type: files; Name: "{app}\ZapretUI.pdb"
+Type: files; Name: "{app}\Aeroway-Dev.exe"
+Type: files; Name: "{app}\Aeroway-Dev.dll"
+Type: files; Name: "{app}\createdump.exe"
+Type: files; Name: "{app}\*.pdb"
+Type: files; Name: "{app}\*.dll"
+Type: filesandordirs; Name: "{app}\Resources"
+Type: filesandordirs; Name: "{app}\Scripts"
+Type: filesandordirs; Name: "{app}\Assets"
+Type: filesandordirs; Name: "{app}\packaging"
+Type: files; Name: "{app}\zapret\*.bat"
+Type: files; Name: "{app}\zapret\service.bat"
+Type: files; Name: "{app}\zapret\bin\winws.exe"
+Type: files; Name: "{app}\zapret\bin\cygwin1.dll"
+Type: filesandordirs; Name: "{app}\zapret\bin\cygwin"
 #endif
 
 [Files]
@@ -91,37 +123,116 @@ Filename: "{app}\Aeroway.exe"; Description: "Запустить Aeroway"; Flags:
 #endif
 
 [Code]
-#ifndef PreviewBuild
-procedure CopyUserListsFrom(const SourceDir: String);
+procedure StopProcess(const ImageName: String);
 var
-  DestDir, Name: String;
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopProcess('Aeroway.exe');
+  StopProcess('ZapretUI.exe');
+  StopProcess('Aeroway-Dev.exe');
+  StopProcess('winws.exe');
+  StopProcess('winws2.exe');
+  NeedsRestart := False;
+  Result := '';
+end;
+
+#ifndef PreviewBuild
+procedure CopyMatchingFiles(const SourceDir, DestDir, Mask: String);
+var
+  Name: String;
   FindRec: TFindRec;
 begin
-  DestDir := ExpandConstant('{app}\lists');
   if not DirExists(SourceDir) then
     Exit;
   ForceDirectories(DestDir);
-  if FindFirst(SourceDir + '\*-user.txt', FindRec) then
+  if FindFirst(SourceDir + '\' + Mask, FindRec) then
   begin
     try
       repeat
         Name := FindRec.Name;
-        FileCopy(SourceDir + '\' + Name, DestDir + '\' + Name, False);
+        if (Name <> '.') and (Name <> '..') then
+          FileCopy(SourceDir + '\' + Name, DestDir + '\' + Name, False);
       until not FindNext(FindRec);
     finally
       FindClose(FindRec);
     end;
   end;
 end;
+
+procedure BackupLegacyUserData();
+var
+  BackupDir: String;
+begin
+  BackupDir := ExpandConstant('{tmp}\aeroway-upgrade');
+  CopyMatchingFiles(ExpandConstant('{app}\zapret\lists'), BackupDir + '\lists', '*-user.txt');
+  CopyMatchingFiles(ExpandConstant('{app}\lists'), BackupDir + '\lists', '*-user.txt');
+  if FileExists(ExpandConstant('{app}\zapret\lists\ipset-all.txt')) then
+  begin
+    ForceDirectories(BackupDir + '\lists');
+    FileCopy(ExpandConstant('{app}\zapret\lists\ipset-all.txt'), BackupDir + '\lists\ipset-all.txt', False);
+  end;
+  if FileExists(ExpandConstant('{app}\zapret\utils\youtube_ws.enabled')) then
+  begin
+    ForceDirectories(BackupDir);
+    FileCopy(ExpandConstant('{app}\zapret\utils\youtube_ws.enabled'), BackupDir + '\youtube_ws.enabled', False);
+  end;
+  if FileExists(ExpandConstant('{app}\zapret\utils\game_filter.enabled')) then
+  begin
+    ForceDirectories(BackupDir);
+    FileCopy(ExpandConstant('{app}\zapret\utils\game_filter.enabled'), BackupDir + '\game_filter.enabled', False);
+  end;
+end;
+
+procedure RestoreLegacyUserData();
+var
+  BackupDir: String;
+begin
+  BackupDir := ExpandConstant('{tmp}\aeroway-upgrade');
+  CopyMatchingFiles(BackupDir + '\lists', ExpandConstant('{app}\lists'), '*-user.txt');
+  if FileExists(BackupDir + '\lists\ipset-all.txt') then
+  begin
+    ForceDirectories(ExpandConstant('{app}\lists'));
+    FileCopy(BackupDir + '\lists\ipset-all.txt', ExpandConstant('{app}\lists\ipset-all.txt'), True);
+  end;
+  if FileExists(BackupDir + '\youtube_ws.enabled') and (not FileExists(ExpandConstant('{app}\youtube_ws.enabled'))) then
+    FileCopy(BackupDir + '\youtube_ws.enabled', ExpandConstant('{app}\youtube_ws.enabled'), False);
+  if FileExists(BackupDir + '\game_filter.enabled') and (not FileExists(ExpandConstant('{app}\game_filter.enabled'))) then
+    FileCopy(BackupDir + '\game_filter.enabled', ExpandConstant('{app}\game_filter.enabled'), False);
+end;
+
+procedure CopyUserListsFrom(const SourceDir: String);
+begin
+  CopyMatchingFiles(SourceDir, ExpandConstant('{app}\lists'), '*-user.txt');
+end;
 #endif
+
+function InitializeSetup(): Boolean;
+begin
+#ifndef PreviewBuild
+  BackupLegacyUserData();
+#endif
+  Result := True;
+end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+  begin
+#ifndef PreviewBuild
+    BackupLegacyUserData();
+#endif
+  end;
   if CurStep = ssPostInstall then
   begin
 #ifdef PreviewBuild
     SaveStringToFile(ExpandConstant('{app}\.preview'), 'preview', False);
 #else
+    RestoreLegacyUserData();
     CopyUserListsFrom(ExpandConstant('{localappdata}\Aeroway-Tauri\lists'));
 #endif
   end;

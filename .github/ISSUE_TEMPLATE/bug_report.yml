@@ -1,0 +1,67 @@
+name: Сообщить об ошибке
+description: Ошибка в Aeroway 3.0.0 на Windows
+title: "[Ошибка]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите сбой как можно точнее. Текст из окна «Логи» помогает быстрее найти причину.
+  - type: input
+    id: aeroway-version
+    attributes:
+      label: Версия Aeroway
+      description: Её видно в нижней карточке сайдбара, например 3.0.0.
+      placeholder: 3.0.0
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Версия Windows
+      description: Windows 10 или Windows 11 и номер сборки, если знаете.
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: strategy
+    attributes:
+      label: Выбранная стратегия
+      description: Имя стратегии на вкладке «Главная», например Niko_ALT11.
+      placeholder: Niko_ALT11
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      description: Что нажали и на какой вкладке. Укажите, был ли включён обход.
+      placeholder: |
+        1. Открыл «Тест стратегий»
+        2. Выбрал режим «DPI 16–20 КБ»
+        3. Нажал «Запустить»
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидали
+      placeholder: Обход запускается, Discord открывается.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло
+      placeholder: Кнопка питания остаётся выключенной, в логах ошибка.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Текст из окна «Логи»
+      description: Нажмите «Логи» в верхней панели окна, скопируйте текст и вставьте сюда.
+      render: text
+      placeholder: Вставьте сюда строки из окна «Логи winws2»
+    validations:
+      required: false

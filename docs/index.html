@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-ru="Aeroway — руководство" data-en="Aeroway — guide">Aeroway — руководство</title>
-  <meta name="description" content="Руководство пользователя Aeroway — обход блокировок Discord, YouTube и других сервисов на Windows.">
+  <meta name="description" content="Руководство пользователя Aeroway 3.0.0 — обход блокировок Discord, YouTube и других сервисов на Windows.">
   <meta name="theme-color" content="#050b1b">
   <meta name="google" content="notranslate">
   <link rel="icon" href="https://raw.githubusercontent.com/RaccoonLaptop/Aeroway/main/Assets/icon-readme.png">
@@ -69,13 +69,13 @@
         <div class="hero-grid">
           <div data-stagger>
             <p class="kicker" data-reveal>
-              <span data-lang="ru">Интерфейс для zapret</span>
-              <span data-lang="en">Interface for zapret</span>
+              <span data-lang="ru">Rust, Tauri и winws2</span>
+              <span data-lang="en">Rust, Tauri, and winws2</span>
             </p>
             <h1 data-reveal>Aeroway</h1>
             <p class="lede" data-reveal>
-              <span data-lang="ru">Графический интерфейс для zapret / Flowseal на Windows. Раньше программа называлась Zapret UI.</span>
-              <span data-lang="en">Graphical interface for zapret / Flowseal on Windows. Previously called Zapret UI.</span>
+              <span data-lang="ru">Версия 3.0.0 открывает Discord, YouTube и другие сервисы на Windows. Стратегии Flowseal 2.0.0 и авторская Niko_ALT11 запускают движок winws2.</span>
+              <span data-lang="en">Version 3.0.0 opens Discord, YouTube, and other services on Windows. Flowseal 2.0.0 strategies and the personal Niko_ALT11 strategy run the winws2 engine.</span>
             </p>
             <div class="cta">
               <a class="btn btn-gold" data-reveal href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">
@@ -95,7 +95,7 @@
             <a data-nav data-reveal href="#start"><span class="idx">01</span><span data-lang="ru">Быстрый старт</span><span data-lang="en">Quick start</span></a>
             <a data-nav data-reveal href="#antivirus"><span class="idx">02</span><span data-lang="ru">Антивирус и брандмауэр</span><span data-lang="en">Antivirus and firewall</span></a>
             <a data-nav data-reveal href="#sections"><span class="idx">03</span><span data-lang="ru">Разделы программы</span><span data-lang="en">App sections</span></a>
-            <a data-nav data-reveal href="#tray"><span class="idx">04</span><span data-lang="ru">Системный трей</span><span data-lang="en">System tray</span></a>
+            <a data-nav data-reveal href="#tray"><span class="idx">04</span><span data-lang="ru">Трей и логи</span><span data-lang="en">Tray and logs</span></a>
             <a data-nav data-reveal href="#defaults"><span class="idx">05</span><span data-lang="ru">После установки</span><span data-lang="en">After installation</span></a>
             <a data-nav data-reveal href="#trouble"><span class="idx">06</span><span data-lang="ru">Если не работает</span><span data-lang="en">If it does not start</span></a>
             <a data-nav data-reveal href="#files"><span class="idx">07</span><span data-lang="ru">Файлы и удаление</span><span data-lang="en">Files and removal</span></a>
@@ -108,8 +108,8 @@
             <p class="stat-label"><span data-lang="ru">шага в быстром старте</span><span data-lang="en">quick-start steps</span></p>
           </article>
           <article class="card stat" data-reveal>
-            <p class="stat-num"><span data-count="4" aria-hidden="true">4</span><span class="visually-hidden">4</span></p>
-            <p class="stat-label"><span data-lang="ru">раздела программы</span><span data-lang="en">app sections</span></p>
+            <p class="stat-num"><span data-count="7" aria-hidden="true">7</span><span class="visually-hidden">7</span></p>
+            <p class="stat-label"><span data-lang="ru">вкладок программы</span><span data-lang="en">app tabs</span></p>
           </article>
           <article class="card stat" data-reveal>
             <p class="stat-num"><span data-count="2" aria-hidden="true">2</span><span class="visually-hidden">2</span></p>
@@ -127,29 +127,29 @@
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">01</p>
             <p>
-              <span data-lang="ru">Скачайте и установите <strong>Aeroway-Setup.exe</strong>.</span>
-              <span data-lang="en">Download and install <strong>Aeroway-Setup.exe</strong>.</span>
+              <span data-lang="ru">Скачайте и установите <strong>Aeroway-Setup.exe</strong>. Установщик 3.0.0 ставится поверх 2.1.20 в ту же папку и сохраняет списки <code>*-user.txt</code> и настройки.</span>
+              <span data-lang="en">Download and install <strong>Aeroway-Setup.exe</strong>. The 3.0.0 installer upgrades 2.1.20 in the same folder and keeps <code>*-user.txt</code> lists and settings.</span>
             </p>
           </li>
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">02</p>
             <p>
-              <span data-lang="ru">При первом запуске дождитесь загрузки компонентов Flowseal.</span>
-              <span data-lang="en">On first launch wait for Flowseal components to download.</span>
+              <span data-lang="ru">Добавьте папку программы в исключения антивируса и разрешите <code>Aeroway.exe</code> и <code>winws2.exe</code> в брандмауэре — раздел <a href="#antivirus">«Антивирус и брандмауэр»</a>.</span>
+              <span data-lang="en">Add the app folder to antivirus exclusions and allow <code>Aeroway.exe</code> and <code>winws2.exe</code> through the firewall — see <a href="#antivirus">Antivirus and firewall</a>.</span>
             </p>
           </li>
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">03</p>
             <p>
-              <span data-lang="ru">Добавьте папку программы в исключения антивируса и разрешите <code>Aeroway.exe</code> и <code>winws.exe</code> в брандмауэре — раздел <a href="#antivirus">«Антивирус и брандмауэр»</a>.</span>
-              <span data-lang="en">Add the app folder to antivirus exclusions and allow <code>Aeroway.exe</code> and <code>winws.exe</code> through the firewall — see <a href="#antivirus">Antivirus and firewall</a>.</span>
+              <span data-lang="ru">На вкладке <strong>Тест стратегий</strong> запустите режим <strong>Стандартный</strong> или <strong>DPI 16–20 КБ</strong> и выберите стратегию с лучшим результатом.</span>
+              <span data-lang="en">On <strong>Strategy test</strong> run <strong>Standard</strong> or <strong>DPI 16–20 KB</strong> and pick the strategy with the best result.</span>
             </p>
           </li>
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">04</p>
             <p>
-              <span data-lang="ru">На вкладке <strong>Главная</strong> выберите стратегию и нажмите <strong>ЗАПУСТИТЬ</strong>.</span>
-              <span data-lang="en">On <strong>Home</strong> pick a strategy and press <strong>START</strong>.</span>
+              <span data-lang="ru">На вкладке <strong>Главная</strong> нажмите круглую кнопку питания. Статус сменится на «Подключено».</span>
+              <span data-lang="en">On <strong>Home</strong> press the round power button. The status changes to connected.</span>
             </p>
           </li>
         </ol>
@@ -160,12 +160,12 @@
           <p class="kicker">02</p>
           <h2><span data-lang="ru">Антивирус и брандмауэр</span><span data-lang="en">Antivirus and firewall</span></h2>
           <p class="lede">
-            <span data-lang="ru">Исключения в антивирус и правила брандмауэра добавляются вручную. Без них Windows Defender может удалить <code>WinDivert</code> и <code>winws.exe</code>, а брандмауэр — заблокировать запуск.</span>
-            <span data-lang="en">Antivirus exclusions and firewall rules are added manually. Without them, Windows Defender may remove <code>WinDivert</code> and <code>winws.exe</code>, and the firewall may block startup.</span>
+            <span data-lang="ru">Исключения в антивирус и правила брандмауэра добавляются вручную. Без них Windows Defender может удалить <code>WinDivert</code> и <code>winws2.exe</code>, а брандмауэр — заблокировать запуск.</span>
+            <span data-lang="en">Antivirus exclusions and firewall rules are added manually. Without them, Windows Defender may remove <code>WinDivert</code> and <code>winws2.exe</code>, and the firewall may block startup.</span>
           </p>
           <p class="lede">
-            <span data-lang="ru">После установки программа лежит в <code>%LOCALAPPDATA%\Aeroway</code> — обычно <code>C:\Users\&lt;имя&gt;\AppData\Local\Aeroway</code>. Внутри неё находится <code>zapret\bin\winws.exe</code>.</span>
-            <span data-lang="en">After installation the app is in <code>%LOCALAPPDATA%\Aeroway</code> — usually <code>C:\Users\&lt;name&gt;\AppData\Local\Aeroway</code>. <code>zapret\bin\winws.exe</code> is inside that folder.</span>
+            <span data-lang="ru">После установки программа лежит в <code>%LOCALAPPDATA%\Aeroway</code> — обычно <code>C:\Users\&lt;имя&gt;\AppData\Local\Aeroway</code>. Движок находится в <code>zapret\bin\winws2.exe</code>.</span>
+            <span data-lang="en">After installation the app is in <code>%LOCALAPPDATA%\Aeroway</code> — usually <code>C:\Users\&lt;name&gt;\AppData\Local\Aeroway</code>. The engine is <code>zapret\bin\winws2.exe</code>.</span>
           </p>
         </div>
         <div class="grid-2" data-stagger>
@@ -210,7 +210,7 @@
                 <span data-lang="en"><strong>Allow another app</strong> → <strong>Browse</strong> and add both files:</span>
                 <ul>
                   <li><code>%LOCALAPPDATA%\Aeroway\Aeroway.exe</code></li>
-                  <li><code>%LOCALAPPDATA%\Aeroway\zapret\bin\winws.exe</code></li>
+                  <li><code>%LOCALAPPDATA%\Aeroway\zapret\bin\winws2.exe</code></li>
                 </ul>
               </li>
               <li>
@@ -230,19 +230,31 @@
         <ul class="plain-list grid-2" data-stagger>
           <li class="card" data-reveal>
             <h3><span data-lang="ru">Главная</span><span data-lang="en">Home</span></h3>
-            <p><span data-lang="ru">Запуск и остановка обхода, выбор стратегии, фон</span><span data-lang="en">Start/stop bypass, strategy picker, background</span></p>
+            <p><span data-lang="ru">Кнопка питания, выбранная стратегия, график скорости за 60 секунд и быстрые переключатели.</span><span data-lang="en">Power button, selected strategy, 60-second speed chart, and quick switches.</span></p>
           </li>
           <li class="card" data-reveal>
             <h3><span data-lang="ru">Стратегии</span><span data-lang="en">Strategies</span></h3>
-            <p><span data-lang="ru">Редактор .bat, списки, копирование конфигов</span><span data-lang="en">.bat editor, lists, copy configs</span></p>
+            <p><span data-lang="ru">Карточки Flowseal и личные стратегии. Редактор проверяет синтаксис winws2 и умеет вернуть встроенную стратегию к стандартной.</span><span data-lang="en">Flowseal cards and personal strategies. The editor checks winws2 syntax and can restore a built-in strategy.</span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Тест стратегий</span><span data-lang="en">Strategy test</span></h3>
+            <p><span data-lang="ru">Режимы «Стандартный» и «DPI 16–20 КБ» хранят результаты отдельно. Строка раскрывает статусы целей. В Топ-3 нет стратегий с 0%.</span><span data-lang="en">Standard and DPI 16–20 KB modes keep separate results. A row expands per-target status. Top 3 never includes a 0% strategy.</span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Списки</span><span data-lang="en">Lists</span></h3>
+            <p><span data-lang="ru">Редактор списков доменов и IP. Пользовательские файлы <code>*-user.txt</code> стоят первыми.</span><span data-lang="en">Domain and IP list editor. User files <code>*-user.txt</code> come first.</span></p>
           </li>
           <li class="card" data-reveal>
             <h3><span data-lang="ru">Сервис</span><span data-lang="en">Service</span></h3>
-            <p><span data-lang="ru">Game Filter, IPSet, скрытие WinDivert, язык, обновления</span><span data-lang="en">Game filter, IPSet, WinDivert hide, language, updates</span></p>
+            <p><span data-lang="ru">Game Filter и порты, режим IPSet, проверка и обновление hosts, активные фейки и очистка кэша Discord.</span><span data-lang="en">Game Filter and ports, IPSet mode, hosts check and update, active fakes, and Discord cache cleanup.</span></p>
           </li>
           <li class="card" data-reveal>
-            <h3><span data-lang="ru">Консоль</span><span data-lang="en">Console</span></h3>
-            <p><span data-lang="ru">Логи и диагностика</span><span data-lang="en">Logs and diagnostics</span></p>
+            <h3><span data-lang="ru">Диагностика</span><span data-lang="en">Diagnostics</span></h3>
+            <p><span data-lang="ru">Цветные проверки: BFE, прокси, TCP timestamps, чужие службы обхода, hosts и процессы. Предупреждение hosts можно исправить кнопкой «Обновить hosts».</span><span data-lang="en">Colored checks for BFE, proxy, TCP timestamps, foreign bypass services, hosts, and processes. A hosts warning can be fixed with Update hosts.</span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Настройки</span><span data-lang="en">Settings</span></h3>
+            <p><span data-lang="ru">Автозапуск, проверка обновлений, экспорт и импорт JSON, открытие папки данных и сброс настроек без удаления личных стратегий и списков.</span><span data-lang="en">Autostart, update checks, JSON export and import, opening the data folder, and resetting settings without deleting personal strategies and lists.</span></p>
           </li>
         </ul>
       </section>
@@ -250,17 +262,17 @@
       <section class="section" data-assembly id="tray">
         <div class="section-head" data-reveal>
           <p class="kicker">04</p>
-          <h2><span data-lang="ru">Системный трей</span><span data-lang="en">System tray</span></h2>
+          <h2><span data-lang="ru">Трей, верхняя панель и логи</span><span data-lang="en">Tray, title bar, and logs</span></h2>
         </div>
         <div class="grid-2" data-stagger>
           <article class="card" data-reveal>
-            <p><span class="dot dot-ok" aria-hidden="true"></span><span data-lang="ru">Зелёная иконка — обход <strong>работает</strong>.</span><span data-lang="en">Green icon — bypass <strong>running</strong>.</span></p>
+            <p><span data-lang="ru"><strong>Закрыть</strong> прячет окно в трей. <strong>Свернуть</strong> убирает его в панель задач. В меню трея можно выбрать стратегию, запустить или остановить обход и выйти.</span><span data-lang="en"><strong>Close</strong> hides the window to the tray. <strong>Minimize</strong> sends it to the taskbar. The tray menu can pick a strategy, start or stop the bypass, and quit.</span></p>
           </article>
           <article class="card" data-reveal>
-            <p><span class="dot dot-stop" aria-hidden="true"></span><span data-lang="ru">Синяя иконка — <strong>остановлено</strong>.</span><span data-lang="en">Blue icon — <strong>stopped</strong>.</span></p>
+            <p><span data-lang="ru">Кнопка <strong>Логи</strong> стоит справа в верхней панели окна, левее кнопок свернуть, развернуть и закрыть. Она открывает живой журнал <code>winws2</code> с любой вкладки.</span><span data-lang="en">The <strong>Logs</strong> button sits on the right of the title bar, left of minimize, maximize, and close. It opens the live <code>winws2</code> log from any tab.</span></p>
           </article>
           <article class="card span-all" data-reveal>
-            <p><span data-lang="ru"><strong>ПКМ</strong> по иконке: статус, запуск/остановка, открыть программу, выход.</span><span data-lang="en"><strong>Right-click</strong>: status, start/stop, open app, exit.</span></p>
+            <p><span data-lang="ru">Нижняя карточка сайдбара показывает, работает ли обход, имя стратегии, версию и кнопки Telegram, GitHub и «Поддержать».</span><span data-lang="en">The sidebar card shows whether the bypass is running, the strategy name, the version, and Telegram, GitHub, and Support buttons.</span></p>
           </article>
         </div>
       </section>
@@ -274,23 +286,23 @@
           <li class="card" data-reveal>
             <h3>Game Filter</h3>
             <p>
-              <span data-lang="ru"><strong>TCP + UDP</strong> (порты можно изменить, например исключить RTMP: <code>1024-1934,1936-65535</code>)</span>
-              <span data-lang="en"><strong>TCP + UDP</strong> (ports can be customized, e.g. exclude RTMP: <code>1024-1934,1936-65535</code>)</span>
+              <span data-lang="ru">На вкладке «Сервис» режим по умолчанию выключен. Порты можно задать отдельно для TCP и UDP.</span>
+              <span data-lang="en">On Service the default mode is off. TCP and UDP ports can be set separately.</span>
             </p>
           </li>
           <li class="card" data-reveal>
             <h3>IPSet</h3>
-            <p><span data-lang="ru"><strong>загружен</strong></span><span data-lang="en"><strong>loaded</strong></span></p>
+            <p><span data-lang="ru">Список можно загрузить, очистить или переключить в режим «любой» на вкладке «Сервис».</span><span data-lang="en">The list can be loaded, cleared, or switched to any on the Service tab.</span></p>
           </li>
           <li class="card" data-reveal>
-            <h3><span data-lang="ru">Фон главной</span><span data-lang="en">Home background</span></h3>
-            <p><strong>Wavy</strong></p>
+            <h3>YouTube WS</h3>
+            <p><strong>ws-disorder</strong></p>
           </li>
           <li class="card" data-reveal>
             <h3>WinDivert</h3>
             <p>
-              <span data-lang="ru"><strong>скрытие выключено</strong>. Тумблер «Скрыть WinDivert от античита» в разделе «Сервис» подставляет пакет bol-van: служба <code>Monkey</code> и файл <code>Monkey64.sys</code>. Это помогает, только если античит ищет службу <code>WinDivert</code> или файл <code>WinDivert64.sys</code>. Имя устройства остаётся WinDivert, бан всё ещё возможен.</span>
-              <span data-lang="en"><strong>hide is off</strong>. The “Hide WinDivert from anticheat” switch in Service installs the bol-van package: service <code>Monkey</code> and file <code>Monkey64.sys</code>. It only helps when an anticheat looks for the <code>WinDivert</code> service or <code>WinDivert64.sys</code>. The device name stays WinDivert, so a ban is still possible.</span>
+              <span data-lang="ru"><strong>Скрытие выключено.</strong> Пакет bol-van подменяет службу на <code>Monkey</code> только если это включить. Имя устройства остаётся WinDivert.</span>
+              <span data-lang="en"><strong>Hide is off.</strong> The bol-van package switches the service to <code>Monkey</code> only when enabled. The device name stays WinDivert.</span>
             </p>
           </li>
         </ul>
@@ -305,29 +317,29 @@
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">01</p>
             <p>
-              <span data-lang="ru"><strong>Антивирус забрал <code>WinDivert</code> или <code>winws.exe</code>.</strong> Восстановите файл из карантина и исключите папку <code>%LOCALAPPDATA%\Aeroway</code>. Срабатывание <code>Not-a-virus:RiskTool.Multi.WinDivert</code> относится к драйверу zapret.</span>
-              <span data-lang="en"><strong>Antivirus removed <code>WinDivert</code> or <code>winws.exe</code>.</strong> Restore the file from quarantine and exclude <code>%LOCALAPPDATA%\Aeroway</code>. A detection named <code>Not-a-virus:RiskTool.Multi.WinDivert</code> is the zapret driver.</span>
+              <span data-lang="ru"><strong>Антивирус забрал <code>WinDivert</code> или <code>winws2.exe</code>.</strong> Восстановите файл из карантина и исключите папку <code>%LOCALAPPDATA%\Aeroway</code>.</span>
+              <span data-lang="en"><strong>Antivirus removed <code>WinDivert</code> or <code>winws2.exe</code>.</strong> Restore the file from quarantine and exclude <code>%LOCALAPPDATA%\Aeroway</code>.</span>
             </p>
           </li>
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">02</p>
             <p>
-              <span data-lang="ru"><strong>Брандмауэр молча блокирует запуск.</strong> Разрешите <code>Aeroway.exe</code> и <code>zapret\bin\winws.exe</code> для частной и публичной сети.</span>
-              <span data-lang="en"><strong>The firewall blocks startup quietly.</strong> Allow <code>Aeroway.exe</code> and <code>zapret\bin\winws.exe</code> on private and public networks.</span>
+              <span data-lang="ru"><strong>Брандмауэр молча блокирует запуск.</strong> Разрешите <code>Aeroway.exe</code> и <code>zapret\bin\winws2.exe</code> для частной и публичной сети.</span>
+              <span data-lang="en"><strong>The firewall blocks startup quietly.</strong> Allow <code>Aeroway.exe</code> and <code>zapret\bin\winws2.exe</code> on private and public networks.</span>
             </p>
           </li>
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">03</p>
             <p>
-              <span data-lang="ru"><strong>Сайты всё ещё не открываются.</strong> Смените стратегию или обновите Flowseal в разделе «Сервис».</span>
-              <span data-lang="en"><strong>Sites still do not open.</strong> Change the strategy or update Flowseal in Service.</span>
+              <span data-lang="ru"><strong>Сайты всё ещё не открываются.</strong> Прогоните тест стратегий, смените стратегию и откройте цветную «Диагностику».</span>
+              <span data-lang="en"><strong>Sites still do not open.</strong> Run the strategy test, change the strategy, and open the colored Diagnostics tab.</span>
             </p>
           </li>
           <li class="card step" data-reveal>
             <p class="step-no" aria-hidden="true">04</p>
             <p>
-              <span data-lang="ru"><strong>Окно не открывается.</strong> Поставьте последнюю версию со <a href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">страницы релизов</a>.</span>
-              <span data-lang="en"><strong>The window does not open.</strong> Install the latest build from the <a href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">releases page</a>.</span>
+              <span data-lang="ru"><strong>Нужен разбор ошибки.</strong> Откройте «Логи» в верхней панели и приложите текст к сообщению об ошибке.</span>
+              <span data-lang="en"><strong>The error needs a closer look.</strong> Open Logs in the title bar and attach the text to the bug report.</span>
             </p>
           </li>
         </ol>
@@ -340,25 +352,21 @@
         </div>
         <article class="card" data-reveal>
           <p>
-            <span data-lang="ru">После установки программа лежит в <code>%LOCALAPPDATA%\Aeroway</code>. Обычно это <code>C:\Users\&lt;имя&gt;\AppData\Local\Aeroway</code>. Движок — в <code>zapret\bin\winws.exe</code>.</span>
-            <span data-lang="en">After installation the app is in <code>%LOCALAPPDATA%\Aeroway</code>, usually <code>C:\Users\&lt;name&gt;\AppData\Local\Aeroway</code>. The engine is <code>zapret\bin\winws.exe</code>.</span>
+            <span data-lang="ru">После установки программа лежит в <code>%LOCALAPPDATA%\Aeroway</code>. Настройки — <code>settings.json</code>, личные стратегии — <code>user_strategies.json</code>, пользовательские списки — <code>lists\*-user.txt</code>. Движок — <code>zapret\bin\winws2.exe</code>.</span>
+            <span data-lang="en">After installation the app is in <code>%LOCALAPPDATA%\Aeroway</code>. Settings are in <code>settings.json</code>, personal strategies in <code>user_strategies.json</code>, and user lists in <code>lists\*-user.txt</code>. The engine is <code>zapret\bin\winws2.exe</code>.</span>
           </p>
           <p>
-            <span data-lang="ru">Удаление — через «Приложения и возможности», имя <strong>Aeroway</strong>. Ярлык и иконка тоже от Aeroway.</span>
-            <span data-lang="en">Remove it from Apps &amp; features under the name <strong>Aeroway</strong>. The shortcut and icon use that name too.</span>
+            <span data-lang="ru">Удаление — через «Приложения и возможности», имя <strong>Aeroway</strong>. Тестовая сборка Preview ставится отдельно в <code>%LOCALAPPDATA%\Aeroway-Preview</code>.</span>
+            <span data-lang="en">Remove it from Apps &amp; features under the name <strong>Aeroway</strong>. The Preview build installs separately into <code>%LOCALAPPDATA%\Aeroway-Preview</code>.</span>
           </p>
           <p>
-            <span data-lang="ru">Если при удалении папки Windows пишет, что занят <code>WinDivert64.sys</code> или <code>Monkey64.sys</code>, драйвер ещё загружен. Остановите обход, затем в PowerShell от администратора. Вторая пара команд нужна, только если включали скрытие WinDivert:</span>
-            <span data-lang="en">If Windows says <code>WinDivert64.sys</code> or <code>Monkey64.sys</code> is in use, the driver is still loaded. Stop the bypass, then in an administrator PowerShell window. The second pair is only needed if WinDivert hide was turned on:</span>
+            <span data-lang="ru">Если при удалении Windows пишет, что занят <code>WinDivert64.sys</code> или <code>Monkey64.sys</code>, драйвер ещё загружен. Остановите обход, затем в PowerShell от администратора:</span>
+            <span data-lang="en">If Windows says <code>WinDivert64.sys</code> or <code>Monkey64.sys</code> is in use, the driver is still loaded. Stop the bypass, then in an administrator PowerShell window:</span>
           </p>
           <pre><code>sc.exe stop WinDivert
 sc.exe delete WinDivert
 sc.exe stop Monkey
 sc.exe delete Monkey</code></pre>
-          <p>
-            <span data-lang="ru">В PowerShell нужна именно команда <code>sc.exe</code>. После этого файл отпускает папку.</span>
-            <span data-lang="en">In PowerShell the command must be <code>sc.exe</code>. After that the file no longer locks the folder.</span>
-          </p>
         </article>
       </section>
     </div>
@@ -366,8 +374,7 @@ sc.exe delete Monkey</code></pre>
 
   <footer class="site-footer wrap">
     <p>Aeroway by Niko · <a href="https://github.com/RaccoonLaptop/Aeroway">GitHub</a> · <a href="https://t.me/AerowayUI">Telegram</a> · <a href="donate.html"><span data-lang="ru">Донат</span><span data-lang="en">Donate</span></a> · <a href="https://github.com/bol-van/zapret">zapret</a> · <a href="https://github.com/Flowseal/zapret-discord-youtube">Flowseal</a></p>
-    <!-- Version from Aeroway.csproj -->
-    <p><span class="visually-hidden" data-lang="ru">Версия </span><span class="visually-hidden" data-lang="en">Version </span>v2.1.20</p>
+    <p><span class="visually-hidden" data-lang="ru">Версия </span><span class="visually-hidden" data-lang="en">Version </span>v3.0.0</p>
   </footer>
 
   <script src="wavy.js"></script>

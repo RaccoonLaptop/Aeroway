@@ -12,6 +12,7 @@ pub mod error;
 pub mod flow_trace;
 pub mod game_filter;
 pub mod hidden_command;
+pub mod legacy;
 pub mod lists;
 pub mod net_flow;
 pub mod wave_math;

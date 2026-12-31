@@ -66,15 +66,17 @@ impl Engine {
     }
 
     pub fn load_from(paths: AerowayPaths) -> Result<Self> {
+        crate::legacy::migrate_legacy_install(&paths)?;
         paths.ensure_layout()?;
         crate::dpi::restore_interrupted_ipset(&paths.lists_dir);
         let catalog = StrategyCatalog::load_merged(&paths.strategies_json, &paths.user_strategies_json)?;
         let mut settings = AppSettings::load(&paths.settings_json);
         settings.youtube_ws = youtube_ws::read_mode(&paths.utils_dir);
-        if settings.last_strategy.is_empty() {
+        if settings.last_strategy.is_empty() || catalog.get(&settings.last_strategy).is_err() {
             settings.last_strategy = catalog
-                .strategies
-                .first()
+                .get("niko-alt11")
+                .ok()
+                .or_else(|| catalog.strategies.first())
                 .map(|s| s.id.clone())
                 .unwrap_or_else(|| "general".into());
         }

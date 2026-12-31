@@ -242,7 +242,28 @@ async function main() {
         }
         if (slug === "test") {
           await page.getByRole("button", { name: "Запустить тест" }).click();
-          await page.waitForSelector(".result-row", { timeout: 8000 });
+          await page.waitForSelector(".progress.running", { timeout: 8000 });
+          if (!(await page.locator(".mini-spinner").count())) {
+            throw new Error("во время стандартного теста нет спиннера");
+          }
+          if (!(await page.getByText("Тестируется: Niko_ALT11").count())) {
+            throw new Error("шапка стандартного теста не показала текущую стратегию");
+          }
+          if (!(await page.locator(".result-row.is-testing").count()) || !(await page.getByText("Проверка...").count())) {
+            throw new Error("текущая строка стандартного теста не подсвечена");
+          }
+          if (!(await page.locator(".nav-test-pulse").count())) {
+            throw new Error("в сайдбаре нет индикатора активного теста");
+          }
+          await page.getByRole("button", { name: "DPI 16–20 КБ" }).click();
+          if (await page.locator(".result-row.is-testing").count()) {
+            throw new Error("DPI-режим подсветил строку чужого активного теста");
+          }
+          if (!(await page.locator(".nav-test-pulse").count())) {
+            throw new Error("индикатор теста пропал при переключении режима");
+          }
+          await page.getByRole("button", { name: "Стандартный" }).click();
+          await page.waitForSelector(".result-row:not(.is-testing)", { timeout: 8000 });
           await page.locator(".result-row").first().click();
           await page.waitForSelector(".detail-grid", { timeout: 8000 });
           await assertDetailColumns(page, `Тест стратегий ${viewport.tag}`);
@@ -257,7 +278,11 @@ async function main() {
             throw new Error("незапущенный DPI-режим не показал пустой статус");
           }
           await page.getByRole("button", { name: "Запустить тест" }).click();
-          await page.waitForSelector(".result-row", { timeout: 8000 });
+          await page.waitForSelector(".progress.running", { timeout: 8000 });
+          if (!(await page.getByText("Тестируется: Niko_ALT11").count()) || !(await page.locator(".result-row.is-testing").count())) {
+            throw new Error("DPI-тест не показал живой прогресс текущей стратегии");
+          }
+          await page.waitForSelector(".result-row:not(.is-testing)", { timeout: 8000 });
           if (!(await page.getByRole("columnheader", { name: "Пройдено проверок" }).count())) {
             throw new Error("DPI-таблица потеряла свои колонки");
           }

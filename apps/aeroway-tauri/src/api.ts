@@ -243,14 +243,16 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     return invoke<T>(cmd, args);
   }
   await loadMockStrategies();
-  return mockInvoke<T>(cmd, args);
+  return await mockInvoke<T>(cmd, args);
 }
 
-function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
+let mockTestTimer: number | undefined;
+
+function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise<T> {
   switch (cmd) {
     case "snapshot":
       if (new URLSearchParams(window.location.search).get("details") && (mockSnap.test.standard?.results.length ?? 0) === 0) {
-        mockInvoke("run_test");
+        finishMockTest(false);
       }
       return structuredClone(mockSnap) as T;
     case "select_strategy": {
@@ -454,88 +456,21 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
     case "test_progress":
       return structuredClone(mockSnap.test) as T;
     case "cancel_test":
+      if (mockTestTimer) window.clearTimeout(mockTestTimer);
+      mockTestTimer = undefined;
       mockSnap.test.running = false;
       mockSnap.test.cancelled = true;
       mockSnap.test.message = "Тест остановлен";
       return undefined as T;
     case "run_test": {
       const dpi = String(args?.request && typeof args.request === "object" ? (args.request as { kind?: string }).kind ?? "" : args?.kind ?? "") === "dpi";
-      const previous = structuredClone(mockSnap.test);
-      const results: StrategyTestResult[] = [
-          {
-            strategy_id: "niko-alt11",
-            strategy_name: "Niko_ALT11",
-            score: 360,
-            ok_count: 4,
-            fail_count: 0,
-            avg_latency_ms: 84,
-            pass_percent: 100,
-            avg_ping_ms: 42,
-            rank: 1,
-            dpi_blocked: false,
-            kind: dpi ? "dpi" : "standard",
-            checks: dpi
-              ? [
-                  { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 320, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
-                  { key: "[🇩🇪] DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 280, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.2 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "UNSUP" },
-                ]
-              : [
-                  { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-                  { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 91, ping_ms: 38, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-                  { key: "GoogleMain", group: "Google", ok: true, latency_ms: 70, ping_ms: 30, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-                  { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 66, ping_ms: 22, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-                  { key: "CloudflareDNS", group: "DNS", ok: true, latency_ms: 18, ping_ms: 18, detail: "18 мс", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
-                ],
-          },
-          {
-            strategy_id: "general",
-            strategy_name: "general",
-            score: 180,
-            ok_count: 3,
-            fail_count: 2,
-            avg_latency_ms: 140,
-            pass_percent: 60,
-            avg_ping_ms: 55,
-            rank: 2,
-            dpi_blocked: dpi,
-            kind: dpi ? "dpi" : "standard",
-            checks: dpi
-              ? [
-                  { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: false, latency_ms: 5000, ping_ms: null, detail: "DPI 16–20", http: "DPI 16–20 · ↑17200 ↓0 · 5.0 с", tls12: "DPI 16–20 · ↑16800 ↓0 · 5.0 с", tls13: "Сбой" },
-                  { key: "[🇩🇪] DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 410, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.4 с", tls12: "OK · 64 КБ · 0.4 с", tls13: "OK · 64 КБ · 0.5 с" },
-                ]
-              : [
-                  { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-                  { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "Таймаут", http: "Сбой", tls12: "Сбой", tls13: "Сбой" },
-                  { key: "GoogleMain", group: "Google", ok: true, latency_ms: 90, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "Сбой" },
-                  { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 80, ping_ms: 28, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-                  { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
-                ],
-          },
-      ];
-      const slot = {
-        finished: true,
-        cancelled: false,
-        current_strategy: null,
-        current_index: 2,
-        total: 2,
-        results,
-        message: "Тест завершён",
-      };
-      mockSnap.test = {
-        running: false,
-        cancelled: false,
-        finished: true,
-        current_strategy: null,
-        current_index: 2,
-        total: 2,
-        message: "Тест завершён",
-        results,
-        kind: dpi ? "dpi" : "standard",
-        standard: dpi ? previous.standard ?? emptyModeProgress() : slot,
-        dpi: dpi ? slot : previous.dpi ?? emptyModeProgress(),
-      };
-      return structuredClone(mockSnap.test) as T;
+      startMockTest(dpi);
+      return new Promise<T>((resolve) => {
+        mockTestTimer = window.setTimeout(() => {
+          mockTestTimer = undefined;
+          resolve(finishMockTest(dpi) as T);
+        }, 1400);
+      });
     }
     case "check_update":
       return null as T;
@@ -561,6 +496,115 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
     default:
       throw new Error(`unknown command ${cmd}`);
   }
+}
+
+function mockResults(dpi: boolean): StrategyTestResult[] {
+  return [
+    {
+      strategy_id: "niko-alt11",
+      strategy_name: "Niko_ALT11",
+      score: 360,
+      ok_count: 4,
+      fail_count: 0,
+      avg_latency_ms: 84,
+      pass_percent: 100,
+      avg_ping_ms: 42,
+      rank: 1,
+      dpi_blocked: false,
+      kind: dpi ? "dpi" : "standard",
+      checks: dpi
+        ? [
+            { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 320, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "[🇩🇪] DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 280, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.2 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "UNSUP" },
+          ]
+        : [
+            { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 91, ping_ms: 38, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "GoogleMain", group: "Google", ok: true, latency_ms: 70, ping_ms: 30, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 66, ping_ms: 22, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "CloudflareDNS", group: "DNS", ok: true, latency_ms: 18, ping_ms: 18, detail: "18 мс", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
+          ],
+    },
+    {
+      strategy_id: "general",
+      strategy_name: "general",
+      score: 180,
+      ok_count: 3,
+      fail_count: 2,
+      avg_latency_ms: 140,
+      pass_percent: 60,
+      avg_ping_ms: 55,
+      rank: 2,
+      dpi_blocked: dpi,
+      kind: dpi ? "dpi" : "standard",
+      checks: dpi
+        ? [
+            { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: false, latency_ms: 5000, ping_ms: null, detail: "DPI 16–20", http: "DPI 16–20 · ↑17200 ↓0 · 5.0 с", tls12: "DPI 16–20 · ↑16800 ↓0 · 5.0 с", tls13: "Сбой" },
+            { key: "[🇩🇪] DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 410, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.4 с", tls12: "OK · 64 КБ · 0.4 с", tls13: "OK · 64 КБ · 0.5 с" },
+          ]
+        : [
+            { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "Таймаут", http: "Сбой", tls12: "Сбой", tls13: "Сбой" },
+            { key: "GoogleMain", group: "Google", ok: true, latency_ms: 90, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "Сбой" },
+            { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 80, ping_ms: 28, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
+          ],
+    },
+  ];
+}
+
+function startMockTest(dpi: boolean) {
+  const previous = structuredClone(mockSnap.test);
+  const slot = {
+    finished: false,
+    cancelled: false,
+    current_strategy: "Niko_ALT11",
+    current_index: 1,
+    total: 2,
+    results: [] as StrategyTestResult[],
+    message: "Проверка Niko_ALT11",
+  };
+  mockSnap.test = {
+    running: true,
+    cancelled: false,
+    finished: false,
+    current_strategy: "Niko_ALT11",
+    current_index: 1,
+    total: 2,
+    message: "Проверка Niko_ALT11",
+    results: [],
+    kind: dpi ? "dpi" : "standard",
+    standard: dpi ? previous.standard ?? emptyModeProgress() : slot,
+    dpi: dpi ? slot : previous.dpi ?? emptyModeProgress(),
+  };
+}
+
+function finishMockTest(dpi: boolean) {
+  const previous = structuredClone(mockSnap.test);
+  const results = mockResults(dpi);
+  const slot = {
+    finished: true,
+    cancelled: false,
+    current_strategy: null,
+    current_index: 2,
+    total: 2,
+    results,
+    message: "Тест завершён",
+  };
+  mockSnap.test = {
+    running: false,
+    cancelled: false,
+    finished: true,
+    current_strategy: null,
+    current_index: 2,
+    total: 2,
+    message: "Тест завершён",
+    results,
+    kind: dpi ? "dpi" : "standard",
+    standard: dpi ? previous.standard ?? emptyModeProgress() : slot,
+    dpi: dpi ? slot : previous.dpi ?? emptyModeProgress(),
+  };
+  return structuredClone(mockSnap.test);
 }
 
 export const api = {

@@ -105,6 +105,20 @@ button { cursor: pointer; }
   font-weight: 650;
   box-shadow: inset 3px 0 0 var(--accent);
 }
+.nav-test-pulse {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #f5c451;
+  box-shadow: 0 0 0 0 rgba(245, 196, 81, 0.55);
+  animation: nav-test-pulse 1.4s ease-out infinite;
+}
+@keyframes nav-test-pulse {
+  0% { transform: scale(0.85); opacity: 0.7; }
+  70% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(0.85); opacity: 0.7; }
+}
 
 .status-card {
   margin-top: auto;
@@ -639,8 +653,51 @@ label.btn { display: inline-flex; align-items: center; cursor: pointer; }
 
 .progress-wrap { display: flex; align-items: center; gap: 12px; }
 .progress-wrap.slim { margin-bottom: 14px; }
-.progress { flex: 1; height: 10px; background: var(--input); border-radius: 99px; overflow: hidden; }
+.progress { flex: 1; height: 10px; background: var(--input); border-radius: 99px; overflow: hidden; position: relative; }
 .progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-strong), var(--accent)); transition: width 0.25s ease-out; }
+.progress.running::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 244, 204, 0.85), transparent);
+  transform: translateX(-120%);
+  animation: progress-shimmer 1.35s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes progress-shimmer {
+  0% { transform: translateX(-120%); opacity: 0.35; }
+  45% { opacity: 1; }
+  100% { transform: translateX(280%); opacity: 0.35; }
+}
+.test-status { display: inline-flex; align-items: center; gap: 8px; }
+.mini-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 196, 81, 0.28);
+  border-top-color: #f5c451;
+  animation: mini-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes mini-spin {
+  to { transform: rotate(360deg); }
+}
+.testing-status { display: inline-flex; align-items: center; gap: 8px; color: #f5c451; font-weight: 650; }
+.result-row.is-testing,
+.result-row.active-testing {
+  outline: 1px solid rgba(245, 196, 81, 0.7);
+  background: rgba(245, 196, 81, 0.08);
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress.running::after,
+  .mini-spinner,
+  .nav-test-pulse,
+  .status-dot.on {
+    animation: none;
+  }
+  .progress.running::after { opacity: 0.55; transform: translateX(30%); }
+}
 
 .test-main.full { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .test-main.full.has-results { flex: 1; }

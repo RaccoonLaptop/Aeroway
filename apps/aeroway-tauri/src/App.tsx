@@ -275,6 +275,7 @@ export default function App() {
             >
               <Icon size={18} />
               <span>{item.label}</span>
+              {item.id === "test" && snap?.test.running && <span className="nav-test-pulse" aria-label="Тест выполняется" />}
             </button>
           );
         })}
@@ -845,8 +846,10 @@ function TestPage(props: {
         ? Math.round((slot.current_index / slot.total) * 100)
         : 0;
   const statusText = liveHere
-    ? `Сейчас: ${props.progress.current_strategy ?? "подготовка"}`
+    ? `Тестируется: ${props.progress.current_strategy ?? "подготовка"} (${props.progress.current_index} из ${props.progress.total || "…"})`
     : slot.message || "Тест ещё не запускался";
+  const testingName = liveHere ? props.progress.current_strategy : null;
+  const showTestingRow = Boolean(liveHere && testingName && !results.some((row) => row.strategy_name === testingName));
 
   return (
     <section className="fill-page">
@@ -889,12 +892,15 @@ function TestPage(props: {
           </button>
         )}
       </div>
-      <div className="progress-wrap slim">
-        <div className="progress">
+      <div className={`progress-wrap slim ${liveHere ? "running" : ""}`}>
+        <div className={`progress ${liveHere ? "running" : ""}`}>
           <span style={{ width: `${percent}%` }} />
         </div>
         <strong>{percent}%</strong>
-        <span className="muted">{statusText}</span>
+        <span className="muted test-status">
+          {liveHere && <span className="mini-spinner" aria-hidden="true" />}
+          {statusText}
+        </span>
       </div>
       {mode === "custom" && (
         <div className="card pick-panel">
@@ -925,8 +931,8 @@ function TestPage(props: {
           </div>
         </div>
       )}
-      <div className={`card test-main full ${results.length > 0 ? "has-results" : ""}`}>
-        {results.length === 0 ? (
+      <div className={`card test-main full ${results.length > 0 || showTestingRow ? "has-results" : ""}`}>
+        {results.length === 0 && !showTestingRow ? (
           <div className="empty-test">
             <Activity size={28} />
             <h3>Результаты появятся здесь</h3>
@@ -957,9 +963,29 @@ function TestPage(props: {
               </tr>
             </thead>
             <tbody>
+              {showTestingRow && testingName && (
+                <tr className="result-row is-testing active-testing">
+                  <td>—</td>
+                  <td>
+                    <div>{testingName}</div>
+                  </td>
+                  <td>
+                    <div className="testing-status">
+                      <span className="mini-spinner" aria-hidden="true" />
+                      Проверка...
+                    </div>
+                  </td>
+                  <td className="muted">—</td>
+                  {!showingDpi && <td>—</td>}
+                  <td></td>
+                </tr>
+              )}
               {results.map((row) => (
                 <Fragment key={row.strategy_id}>
-                <tr className="result-row" onClick={() => setOpenId((cur) => (cur === row.strategy_id ? null : row.strategy_id))}>
+                <tr
+                  className={`result-row ${liveHere && row.strategy_name === testingName ? "is-testing active-testing" : ""}`}
+                  onClick={() => setOpenId((cur) => (cur === row.strategy_id ? null : row.strategy_id))}
+                >
                   <td>{row.rank && row.rank <= 3 && row.pass_percent > 0 ? <span className="pill top">Топ {row.rank}</span> : "—"}</td>
                   <td>
                     <div>{row.strategy_name}</div>

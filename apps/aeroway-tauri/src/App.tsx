@@ -31,8 +31,8 @@ type Filter = "all" | "top" | "personal";
 const NAV: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "home", label: "Главная", icon: Home },
   { id: "strategies", label: "Стратегии", icon: Layers },
-  { id: "test", label: "Тест стратегий", icon: TestTube2 },
   { id: "lists", label: "Списки", icon: FolderOpen },
+  { id: "test", label: "Тест стратегий", icon: TestTube2 },
   { id: "service", label: "Сервис", icon: Shield },
   { id: "diagnostics", label: "Диагностика", icon: Activity },
   { id: "settings", label: "Настройки", icon: Settings },
@@ -269,7 +269,10 @@ export default function App() {
     <div className="app">
       {snap && <HomeBackdrop snap={snap} active={page === "home"} />}
       <header className="titlebar" data-tauri-drag-region>
-        <span className="titlebar-name" data-tauri-drag-region>Aeroway</span>
+        <span className="titlebar-brand" data-tauri-drag-region>
+          <img src="/icon.png" alt="" width="18" height="18" data-tauri-drag-region />
+          <span className="titlebar-name" data-tauri-drag-region>Aeroway · Автор: Niko</span>
+        </span>
         <div className="titlebar-actions">
           <button
             className="titlebar-logs"
@@ -295,13 +298,6 @@ export default function App() {
         </div>
       </header>
       <aside className="sidebar">
-        <div className="brand">
-          <img src="/icon.png" alt="Aeroway" />
-          <div>
-            <h1>Aeroway</h1>
-            <p>Автор: Niko</p>
-          </div>
-        </div>
         <div className={`sidebar-status ${snap?.bypass.running ? "on" : ""}`}>
           <div className="status-line">
             <span className={`status-dot ${snap?.bypass.running ? "on" : ""}`} />
@@ -328,7 +324,7 @@ export default function App() {
           );
         })}
         <div className="status-card">
-          <div className="status-meta">v{snap?.version ?? "3.0.0"} · winws2</div>
+          <div className="status-meta">v{snap?.version ?? "3.0.0"} · Flowseal {snap?.flowseal ?? ""}</div>
           <div className="status-links">
             {EXTERNAL_LINKS.map((link) => {
               const Icon = link.icon;
@@ -439,24 +435,7 @@ function HomePage(props: {
   return (
     <section className="home-layout airy">
       <div className="home-center">
-      <div className="home-hero">
-        <button
-          className={`launch-pill ${running ? "on" : ""}`}
-          onClick={props.onToggle}
-          disabled={props.busy}
-        >
-          {running ? "■ ОСТАНОВИТЬ" : "▶ ЗАПУСТИТЬ"}
-        </button>
-        <label className="home-autostart">
-          Автозапуск
-          <button
-            className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
-            onClick={() => props.onAutostart(!props.snap.settings.autostart)}
-          >
-            <i />
-          </button>
-        </label>
-      </div>
+      <h2 className="home-title">Aeroway</h2>
       <article className="card selected-strategy">
         <div>
           <span className="muted">Выбранная стратегия</span>
@@ -476,6 +455,24 @@ function HomePage(props: {
         <button className="status-chip" onClick={props.onService}>YouTube WS: {props.snap.youtube_ws}</button>
         <button className="status-chip" onClick={props.onService}>Monkey: {props.snap.hide_windivert ? "Вкл" : "Выкл"}</button>
         <button className="status-chip" onClick={props.onService}>Режим: {props.snap.settings.run_as_service ? "Служба" : "Процесс"}</button>
+      </div>
+      <div className="home-hero">
+        <button
+          className={`launch-pill ${running ? "on" : ""}`}
+          onClick={props.onToggle}
+          disabled={props.busy}
+        >
+          {running ? "■ ОСТАНОВИТЬ" : "▶ ЗАПУСТИТЬ"}
+        </button>
+        <label className="home-autostart">
+          Автозапуск
+          <button
+            className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
+            onClick={() => props.onAutostart(!props.snap.settings.autostart)}
+          >
+            <i />
+          </button>
+        </label>
       </div>
       </div>
     </section>

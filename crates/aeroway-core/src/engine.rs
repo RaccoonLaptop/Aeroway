@@ -114,7 +114,7 @@ impl Engine {
         let net = inner.net_flow.snapshot();
         Ok(AppSnapshot {
             version: env!("CARGO_PKG_VERSION").into(),
-            flowseal: inner.catalog.flowseal.clone(),
+            flowseal: crate::strategies::FLOWSEAL_VERSION.to_string(),
             elevated: admin::is_elevated(),
             settings: inner.settings.clone(),
             strategies: inner.catalog.strategies.clone(),

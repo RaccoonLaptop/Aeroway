@@ -22,8 +22,8 @@ const outDir = process.env.UI_SMOKE_OUT || path.join(root, "artifacts/ui-smoke")
 const pages = [
   ["Главная", "home"],
   ["Стратегии", "strategies"],
-  ["Тест стратегий", "test"],
   ["Списки", "lists"],
+  ["Тест стратегий", "test"],
   ["Сервис", "service"],
   ["Диагностика", "diagnostics"],
   ["Настройки", "settings"],
@@ -187,6 +187,20 @@ async function main() {
           if (!(await page.locator(".home-autostart", { hasText: "Автозапуск" }).count())) {
             throw new Error("под кнопкой запуска нет тумблера Автозапуск");
           }
+          if (!(await page.locator(".titlebar-brand", { hasText: "Автор: Niko" }).count())) {
+            throw new Error("в верхней панели нет подписи автора");
+          }
+          if (await page.locator(".sidebar .brand").count()) {
+            throw new Error("крупный логотип остался в сайдбаре");
+          }
+          const navOrder = await page.locator(".nav-btn span").allTextContents();
+          const expectedNav = ["Главная", "Стратегии", "Списки", "Тест стратегий", "Сервис", "Диагностика", "Настройки"];
+          if (navOrder.join("|") !== expectedNav.join("|")) {
+            throw new Error(`порядок вкладок неверный: ${navOrder.join(", ")}`);
+          }
+          if (!(await page.locator(".status-card", { hasText: "Flowseal" }).count())) {
+            throw new Error("в нижней карточке сайдбара нет версии Flowseal");
+          }
           if (await page.getByRole("button", { name: "⚡ Автоподбор" }).count()) {
             throw new Error("на Главной осталась кнопка Автоподбор");
           }
@@ -227,15 +241,16 @@ async function main() {
           const homeBoxes = await page.evaluate(() => {
             const pick = (selector) => document.querySelector(selector)?.getBoundingClientRect();
             return {
-              pill: pick(".launch-pill"),
-              autostart: pick(".home-autostart"),
+              title: pick(".home-title"),
               card: pick(".selected-strategy"),
               chips: pick(".quick-strip"),
+              pill: pick(".launch-pill"),
+              autostart: pick(".home-autostart"),
               height: window.innerHeight,
               scroll: document.documentElement.scrollHeight,
             };
           });
-          const stacked = [homeBoxes.pill, homeBoxes.autostart, homeBoxes.card, homeBoxes.chips];
+          const stacked = [homeBoxes.title, homeBoxes.card, homeBoxes.chips, homeBoxes.pill, homeBoxes.autostart];
           if (stacked.some((box) => !box)) {
             throw new Error("на Главной не хватает кнопки, тумблера, карточки или чипов");
           }
@@ -244,8 +259,8 @@ async function main() {
               throw new Error("элементы Главной налезают друг на друга");
             }
           }
-          if (homeBoxes.chips.bottom > homeBoxes.height - 72) {
-            throw new Error("чипы Главной заходят на график скорости");
+          if (homeBoxes.autostart.bottom > homeBoxes.height - 64) {
+            throw new Error("автозапуск Главной заходит на график скорости");
           }
           if (homeBoxes.scroll > homeBoxes.height + 2) {
             throw new Error("Главная прокручивается по вертикали");
@@ -405,6 +420,20 @@ async function main() {
           }
           if (!(await page.locator(".home-autostart", { hasText: "Автозапуск" }).count())) {
             throw new Error("под кнопкой запуска нет тумблера Автозапуск");
+          }
+          if (!(await page.locator(".titlebar-brand", { hasText: "Автор: Niko" }).count())) {
+            throw new Error("в верхней панели нет подписи автора");
+          }
+          if (await page.locator(".sidebar .brand").count()) {
+            throw new Error("крупный логотип остался в сайдбаре");
+          }
+          const navOrder = await page.locator(".nav-btn span").allTextContents();
+          const expectedNav = ["Главная", "Стратегии", "Списки", "Тест стратегий", "Сервис", "Диагностика", "Настройки"];
+          if (navOrder.join("|") !== expectedNav.join("|")) {
+            throw new Error(`порядок вкладок неверный: ${navOrder.join(", ")}`);
+          }
+          if (!(await page.locator(".status-card", { hasText: "Flowseal" }).count())) {
+            throw new Error("в нижней карточке сайдбара нет версии Flowseal");
           }
           if (!(await page.getByText("Топ 1 · 100%").count()) || !(await page.getByText("DPI: ОК").count())) {
             throw new Error("Главная не показала стандартный результат и отдельный маркер DPI");

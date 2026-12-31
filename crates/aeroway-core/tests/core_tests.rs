@@ -40,7 +40,8 @@ fn ctx(mode: YoutubeWsMode) -> LaunchContext {
 fn catalog_contains_flowseal_and_niko() {
     let catalog = catalog();
     assert_eq!(catalog.engine, "winws2");
-    assert_eq!(catalog.flowseal, "2.0.0");
+    assert_eq!(catalog.flowseal, aeroway_core::FLOWSEAL_VERSION);
+    assert_eq!(aeroway_core::FLOWSEAL_VERSION, "2.0.0");
     assert_eq!(catalog.strategies.len(), 25);
     assert_eq!(catalog.strategies[0].id, "niko-alt11");
     for id in [

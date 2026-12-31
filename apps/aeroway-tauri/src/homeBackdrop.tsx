@@ -179,8 +179,8 @@ function drawRateChart(
 ) {
   if (width < 160 || height < 80) return;
   const inset = 16;
-  const band = Math.min(132, Math.max(120, height * 0.16));
-  const plotLeft = inset;
+  const band = Math.min(86, Math.max(68, height * 0.1));
+  const plotLeft = 248 + inset;
   const plotRight = width - 78;
   const plotBottom = height - inset - 14;
   const plotTop = height - band + 6;
@@ -230,14 +230,8 @@ function drawRateChart(
   const live = formatLive(megabitsFromBytes(currentBytes));
   ctx.font = "13px Segoe UI, sans-serif";
   const liveWidth = ctx.measureText(live).width;
-  const badgeWidth = liveWidth + 22;
-  const badgeX = (plotLeft + plotRight - badgeWidth) / 2;
-  ctx.fillStyle = "rgba(5, 11, 27, 0.78)";
-  ctx.beginPath();
-  ctx.roundRect(badgeX, plotTop + 2, badgeWidth, 24, 12);
-  ctx.fill();
   ctx.fillStyle = "#f5c451";
-  ctx.fillText(live, badgeX + 11, plotTop + 19);
+  ctx.fillText(live, (plotLeft + plotRight - liveWidth) / 2, plotTop + 16);
 
   if (samples.length === 0 || ceilingBytes <= 0) return;
   const visible: Sample[] = [];

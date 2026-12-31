@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Версия пакета стратегий Flowseal, который входит в эту сборку.
+pub const FLOWSEAL_VERSION: &str = "2.0.0";
+
 /// Каталог стратегий из strategies.json.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StrategyCatalog {

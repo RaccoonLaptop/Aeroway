@@ -4,8 +4,8 @@ use aeroway_core::paths::AerowayPaths;
 use aeroway_core::test_runner::{TestController, TestMode, TestRequest};
 use aeroway_core::engine::Engine;
 use aeroway_core::strategies::{
-    expand_args, load_user_strategies, merge_catalog, validate_strategy_fields, LaunchContext,
-    StrategyCatalog,
+    expand_args, load_user_strategies, merge_catalog, validate_strategy, validate_strategy_fields,
+    LaunchContext, StrategyCatalog,
 };
 use aeroway_core::targets::parse_targets;
 use aeroway_core::test_runner::{score_result, sort_results, StrategyTestResult, TargetCheck};
@@ -13,6 +13,15 @@ use aeroway_core::update::{is_newer, UpdateManifest};
 use aeroway_core::youtube_ws::{self, YoutubeWsExpansion, YoutubeWsMode};
 use pretty_assertions::assert_eq;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+static DATA_DIR_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_data_dir_env() -> MutexGuard<'static, ()> {
+    DATA_DIR_ENV_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -397,13 +406,33 @@ fn game_filter_roundtrip() {
 
 fn isolated_paths() -> (tempfile::TempDir, AerowayPaths) {
     let dir = tempfile::tempdir().unwrap();
-    let mut paths = AerowayPaths::from_install_dir(repo_root()).unwrap();
+    let mut paths = {
+        let _guard = lock_data_dir_env();
+        AerowayPaths::from_install_dir(repo_root()).unwrap()
+    };
     paths.data_dir = dir.path().to_path_buf();
     paths.utils_dir = paths.data_dir.clone();
+    paths.lists_dir = dir.path().join("lists");
     paths.user_strategies_json = dir.path().join("user_strategies.json");
     paths.settings_json = dir.path().join("settings.json");
     paths.test_results_json = dir.path().join("test_results.json");
+    seed_packaged_lists(&paths.lists_dir);
     (dir, paths)
+}
+
+fn seed_packaged_lists(dest: &Path) {
+    std::fs::create_dir_all(dest).unwrap();
+    let source = repo_root().join("packaging").join("lists");
+    for entry in std::fs::read_dir(&source).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("txt") {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        std::fs::copy(&path, dest.join(name)).unwrap();
+    }
 }
 
 #[test]
@@ -413,6 +442,31 @@ fn user_strategy_validation_rejects_empty_and_legacy_syntax() {
     assert!(validate_strategy_fields("Моя", &["winws.exe".into()]).is_err());
     assert!(validate_strategy_fields("Моя", &["--dpi-desync=fake".into()]).is_err());
     assert!(validate_strategy_fields("Моя", &["--new".into()]).is_ok());
+}
+
+#[test]
+fn validate_strategy_finds_placeholder_files_with_mixed_separators() {
+    let (_dir, paths) = isolated_paths();
+    paths.ensure_layout().unwrap();
+    let general = catalog().get("general").unwrap().clone();
+    let report = validate_strategy(
+        &general.name,
+        &general.args,
+        &paths.bin_dir,
+        &paths.lists_dir,
+        &paths.lua_dir,
+    );
+    assert!(report.ok, "{:?}", report.errors);
+
+    let missing = validate_strategy(
+        "Проверка",
+        &["--lua-init=@{lua}/missing-script.lua".into()],
+        &paths.bin_dir,
+        &paths.lists_dir,
+        &paths.lua_dir,
+    );
+    assert!(!missing.ok);
+    assert!(missing.errors.iter().any(|item| item.contains("missing-script.lua")));
 }
 
 #[test]
@@ -513,6 +567,7 @@ fn deleting_selected_user_strategy_falls_back_to_niko() {
 
 #[test]
 fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
+    let _guard = lock_data_dir_env();
     let install = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     fs_write_preview_install(install.path());

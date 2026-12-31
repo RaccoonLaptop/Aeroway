@@ -279,24 +279,57 @@ fn referenced_file(
     lua_dir: &Path,
 ) -> Option<PathBuf> {
     let value = arg.split_once('=').map(|(_, right)| right).unwrap_or(arg);
-    let value = value.trim().trim_start_matches('@');
-    let mapped = value
-        .replace("{bin}", &bin_dir.display().to_string())
-        .replace("{lists}", &lists_dir.display().to_string())
-        .replace("{lua}", &lua_dir.display().to_string());
+    let value = value
+        .trim()
+        .trim_matches('"')
+        .trim_start_matches('@')
+        .trim_matches('"');
     let looks_like_file = arg.contains("--lua-init=")
         || arg.contains("--hostlist=")
         || arg.contains("--ipset=")
         || arg.contains("--ipset-exclude=")
         || arg.contains("--hostlist-exclude=")
-        || mapped.ends_with(".lua")
-        || mapped.ends_with(".txt")
-        || mapped.ends_with(".bin");
-    if looks_like_file && (mapped.contains('/') || mapped.contains('\\')) {
-        Some(PathBuf::from(mapped))
+        || value.ends_with(".lua")
+        || value.ends_with(".txt")
+        || value.ends_with(".bin");
+    if !looks_like_file {
+        return None;
+    }
+    resolve_strategy_path(value, bin_dir, lists_dir, lua_dir)
+}
+
+/// Собирает путь файла стратегии через `Path::join`, без склейки строк.
+///
+/// На Windows `canonicalize()` даёт префикс `\\?\`, и путь вида
+/// `\\?\D:\...\lua/blobs.lua` перестаёт открываться: verbatim-пути не
+/// нормализуют `/` в `\`.
+fn resolve_strategy_path(
+    value: &str,
+    bin_dir: &Path,
+    lists_dir: &Path,
+    lua_dir: &Path,
+) -> Option<PathBuf> {
+    for (token, dir) in [("{bin}", bin_dir), ("{lists}", lists_dir), ("{lua}", lua_dir)] {
+        if let Some(rest) = value.strip_prefix(token) {
+            return Some(join_strategy_path(dir, rest));
+        }
+    }
+    if value.contains('/') || value.contains('\\') {
+        Some(join_strategy_path(Path::new(""), value))
     } else {
         None
     }
+}
+
+fn join_strategy_path(dir: &Path, rest: &str) -> PathBuf {
+    let mut path = dir.to_path_buf();
+    for part in rest.split(['/', '\\']) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        path.push(part);
+    }
+    path
 }
 
 /// Убирает пустые строки аргументов.

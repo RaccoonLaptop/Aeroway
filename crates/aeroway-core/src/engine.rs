@@ -34,6 +34,8 @@ pub struct AppSnapshot {
     pub youtube_ws: YoutubeWsMode,
     pub hide_windivert: bool,
     pub game_filter: GameFilterState,
+    pub ipset: crate::service_tools::IpsetState,
+    pub active_fakes: crate::service_tools::ActiveFakes,
     pub net: NetSpeed,
     pub test: TestProgress,
 }
@@ -116,6 +118,8 @@ impl Engine {
             youtube_ws: inner.settings.youtube_ws,
             hide_windivert: inner.settings.hide_windivert,
             game_filter: inner.game_filter.clone(),
+            ipset: crate::service_tools::ipset_state(&inner.paths.lists_dir),
+            active_fakes: crate::service_tools::list_active_fakes(&inner.paths.bin_dir),
             net,
             test: self.tests.progress(),
         })
@@ -221,6 +225,45 @@ impl Engine {
     pub fn diagnostics(&self) -> DiagnosticReport {
         let inner = self.inner.lock();
         diagnostics::run(&inner.paths, self.bypass.status())
+    }
+
+    pub fn set_ipset_mode(&self, mode: &str) -> Result<crate::service_tools::IpsetState> {
+        let mut inner = self.inner.lock();
+        let state = crate::service_tools::set_ipset_mode(&inner.paths.lists_dir, mode)?;
+        inner.lists = lists::list_files(&inner.paths.lists_dir)?;
+        Ok(state)
+    }
+
+    pub async fn update_ipset(&self) -> Result<crate::service_tools::IpsetUpdateResult> {
+        let lists_dir = {
+            let inner = self.inner.lock();
+            inner.paths.lists_dir.clone()
+        };
+        let result = crate::service_tools::update_ipset(&lists_dir).await?;
+        let mut inner = self.inner.lock();
+        inner.lists = lists::list_files(&inner.paths.lists_dir)?;
+        Ok(result)
+    }
+
+    pub async fn check_hosts(&self) -> Result<crate::service_tools::HostsCheck> {
+        crate::service_tools::check_hosts().await
+    }
+
+    pub async fn update_hosts(&self) -> Result<crate::service_tools::HostsUpdateResult> {
+        crate::service_tools::update_hosts().await
+    }
+
+    pub fn open_hosts_folder(&self) -> Result<()> {
+        crate::service_tools::open_hosts_folder()
+    }
+
+    pub fn set_active_fake(&self, kind: &str, fake_name: &str) -> Result<crate::service_tools::ActiveFakes> {
+        let inner = self.inner.lock();
+        crate::service_tools::replace_active_fake(&inner.paths.bin_dir, kind, fake_name)
+    }
+
+    pub fn clear_discord_cache(&self) -> crate::service_tools::DiscordCacheReport {
+        crate::service_tools::clear_discord_cache()
     }
 
     pub fn test_progress(&self) -> TestProgress {

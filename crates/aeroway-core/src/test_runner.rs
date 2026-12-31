@@ -10,7 +10,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use futures_util::StreamExt;
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
@@ -75,6 +74,8 @@ pub struct StrategyTestResult {
     pub avg_ping_ms: Option<u64>,
     #[serde(default)]
     pub rank: Option<u8>,
+    #[serde(default)]
+    pub dpi_blocked: bool,
     pub checks: Vec<TargetCheck>,
 }
 
@@ -191,7 +192,7 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
                     latency_ms: Some(ms),
                     ping_ms: None,
                     detail: format!("HTTP {}", status.as_u16()),
-                    http: Some(if ok { "OK".into() } else { "ERR".into() }),
+                    http: Some(if ok { "OK".into() } else { "Сбой".into() }),
                     tls12: None,
                     tls13: None,
                     dpi: None,
@@ -204,7 +205,7 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
                 latency_ms: Some(started.elapsed().as_millis() as u64),
                 ping_ms: None,
                 detail: sanitize_error(&err.to_string()),
-                http: Some("ERR".into()),
+                http: Some("Сбой".into()),
                 tls12: None,
                 tls13: None,
                 dpi: None,
@@ -217,7 +218,7 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
             latency_ms: None,
             ping_ms: None,
             detail: sanitize_error(&err.to_string()),
-            http: Some("ERR".into()),
+            http: Some("Сбой".into()),
             tls12: None,
             tls13: None,
             dpi: None,
@@ -237,94 +238,10 @@ async fn check_tls(url: &str, version: reqwest::tls::Version, timeout_dur: Durat
             Ok(resp) if resp.status().is_success() || resp.status().is_redirection() || resp.status().as_u16() == 403 => {
                 "OK".into()
             }
-            Ok(_) => "ERR".into(),
-            Err(_) => "ERR".into(),
+            Ok(_) => "Сбой".into(),
+            Err(_) => "Сбой".into(),
         },
         Err(_) => "UNSUP".into(),
-    }
-}
-
-/// Как закончилось чтение тела при DPI-проверке.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DpiReadEnd {
-    ReachedLimit,
-    Completed,
-    Interrupted,
-    TimedOut,
-}
-
-const DPI_OK_BYTES: usize = 20_480;
-const DPI_FREEZE_MIN: usize = 16_000;
-const DPI_FREEZE_MAX: usize = 20_480;
-
-/// Классифицирует DPI-проверку: HTTP-ошибки и короткий штатный ответ не считаются FREEZE.
-pub fn classify_dpi_download(status: u16, bytes: usize, end: DpiReadEnd) -> (bool, String) {
-    if !(200..400).contains(&status) {
-        return (false, format!("HTTP {status}"));
-    }
-    if bytes >= DPI_OK_BYTES || end == DpiReadEnd::ReachedLimit {
-        return (true, format!("OK · {bytes} байт"));
-    }
-    let frozen = (DPI_FREEZE_MIN..=DPI_FREEZE_MAX).contains(&bytes);
-    match end {
-        DpiReadEnd::Interrupted | DpiReadEnd::TimedOut if frozen => {
-            (false, format!("FREEZE · {bytes} байт"))
-        }
-        DpiReadEnd::TimedOut => (false, "таймаут".into()),
-        DpiReadEnd::Interrupted => (false, format!("обрыв · {bytes} байт")),
-        DpiReadEnd::Completed | DpiReadEnd::ReachedLimit => {
-            (false, format!("мало данных · {bytes} байт"))
-        }
-    }
-}
-
-/// DPI-проверка: скачивание больше 20 КБ и детект зависания на 16–20 КБ.
-pub async fn check_dpi(url: &str) -> (bool, String, Option<u64>) {
-    let started = Instant::now();
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("AerowayStrategyTest/3.0")
-        .build()
-    {
-        Ok(client) => client,
-        Err(err) => return (false, sanitize_error(&err.to_string()), None),
-    };
-    let response = match client.get(url).send().await {
-        Ok(response) => response,
-        Err(err) => return (false, sanitize_error(&err.to_string()), Some(started.elapsed().as_millis() as u64)),
-    };
-    let status = response.status().as_u16();
-    if !(200..400).contains(&status) {
-        return (
-            false,
-            format!("HTTP {status}"),
-            Some(started.elapsed().as_millis() as u64),
-        );
-    }
-    let mut stream = response.bytes_stream();
-    let mut total = 0usize;
-    loop {
-        match timeout(Duration::from_secs(3), stream.next()).await {
-            Ok(Some(Ok(chunk))) => {
-                total += chunk.len();
-                if total >= DPI_OK_BYTES {
-                    let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::ReachedLimit);
-                    return (ok, detail, Some(started.elapsed().as_millis() as u64));
-                }
-            }
-            Ok(Some(Err(_))) => {
-                let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::Interrupted);
-                return (ok, detail, Some(started.elapsed().as_millis() as u64));
-            }
-            Ok(None) => {
-                let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::Completed);
-                return (ok, detail, Some(started.elapsed().as_millis() as u64));
-            }
-            Err(_) => {
-                let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::TimedOut);
-                return (ok, detail, Some(started.elapsed().as_millis() as u64));
-            }
-        }
     }
 }
 
@@ -354,10 +271,31 @@ pub async fn tcp_ping(host: &str, timeout_dur: Duration) -> Option<u64> {
 }
 
 fn sanitize_error(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control())
-        .take(180)
-        .collect()
+    friendly_net_error(text)
+}
+
+/// Короткая русская метка вместо сырого текста сетевой ошибки.
+pub fn friendly_net_error(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("timed out") || lower.contains("timeout") || lower.contains("time out") {
+        "Таймаут".into()
+    } else if lower.contains("reset") || lower.contains("connection reset") || lower.contains("forcibly closed") {
+        "Сброс".into()
+    } else if lower.contains("error sending request")
+        || lower.contains("connect")
+        || lower.contains("dns")
+        || lower.contains("certificate")
+        || lower.contains("tls")
+    {
+        "Сбой".into()
+    } else {
+        let cleaned: String = text.chars().filter(|c| !c.is_control()).take(48).collect();
+        if cleaned.is_empty() {
+            "Сбой".into()
+        } else {
+            cleaned
+        }
+    }
 }
 
 /// Управляет фоновым тестом стратегий.
@@ -433,6 +371,22 @@ impl TestController {
 
         let previous_running = bypass.status().running;
         let _ = bypass.stop();
+        let _ipset_guard = if kind == TestKind::Dpi {
+            Some(crate::dpi::IpsetAnyGuard::arm(&paths.lists_dir))
+        } else {
+            None
+        };
+        let targets = if kind == TestKind::Dpi {
+            let suite = crate::dpi::load_suite().await;
+            crate::dpi::suite_targets(&suite)
+        } else {
+            targets
+        };
+        let dpi_payload = if kind == TestKind::Dpi {
+            crate::dpi::write_payload_file().ok()
+        } else {
+            None
+        };
 
         let mut results = Vec::new();
         for (index, strategy) in strategies.iter().enumerate() {
@@ -458,6 +412,7 @@ impl TestController {
                     pass_percent: 0,
                     avg_ping_ms: None,
                     rank: None,
+                    dpi_blocked: false,
                     checks: vec![TargetCheck {
                         key: "winws2".into(),
                         group: "Система".into(),
@@ -477,7 +432,7 @@ impl TestController {
             }
 
             tokio::time::sleep(Duration::from_millis(700)).await;
-            let checks = probe_targets(&targets, &self.cancel, kind).await;
+            let checks = probe_targets(&targets, &self.cancel, kind, dpi_payload.as_deref()).await;
             let _ = bypass.stop();
 
             let ok_count = checks.iter().filter(|c| c.ok).count();
@@ -498,6 +453,12 @@ impl TestController {
                 pass_percent: 0,
                 avg_ping_ms: None,
                 rank: None,
+                dpi_blocked: checks.iter().any(|check| {
+                    check.detail.contains("DPI 16–20")
+                        || check.http.as_deref().is_some_and(|value| value.starts_with("DPI 16–20"))
+                        || check.tls12.as_deref().is_some_and(|value| value.starts_with("DPI 16–20"))
+                        || check.tls13.as_deref().is_some_and(|value| value.starts_with("DPI 16–20"))
+                }),
                 checks,
             };
             row.refresh_metrics();
@@ -506,6 +467,11 @@ impl TestController {
             progress.results = results.clone();
             sort_results(&mut progress.results);
         }
+
+        if let Some(path) = dpi_payload {
+            let _ = fs::remove_file(path);
+        }
+        drop(_ipset_guard);
 
         let _ = bypass.stop();
         if previous_running {
@@ -533,34 +499,51 @@ impl TestController {
     }
 }
 
-async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool, kind: TestKind) -> Vec<TargetCheck> {
+async fn probe_targets(
+    targets: &[TestTarget],
+    cancel: &AtomicBool,
+    kind: TestKind,
+    dpi_payload: Option<&Path>,
+) -> Vec<TargetCheck> {
     let mut handles = Vec::new();
     for target in targets {
         if cancel.load(Ordering::SeqCst) {
             break;
         }
         let target = target.clone();
+        let payload = dpi_payload.map(|path| path.to_path_buf());
         handles.push(tokio::spawn(async move {
             let timeout_dur = Duration::from_secs(6);
             if let Some(url) = &target.url {
                 if kind == TestKind::Dpi {
-                    let (ok, detail, latency_ms) = check_dpi(url).await;
-                    let ping_ms = if let Some(host) = &target.ping_host {
-                        tcp_ping(host, Duration::from_secs(3)).await
+                    let host = target
+                        .ping_host
+                        .clone()
+                        .unwrap_or_else(|| url.trim_start_matches("https://").to_string());
+                    let started = Instant::now();
+                    let (http, tls12, tls13, ok, blocked) = if let Some(path) = payload.as_deref() {
+                        crate::dpi::probe_dpi_target(&host, path)
                     } else {
-                        None
+                        ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false)
+                    };
+                    let detail = if blocked {
+                        "DPI 16–20".into()
+                    } else if ok {
+                        "OK".into()
+                    } else {
+                        "Сбой".into()
                     };
                     return TargetCheck {
                         key: target.key.clone(),
                         group: target.group.clone(),
                         ok,
-                        latency_ms,
-                        ping_ms,
-                        detail: detail.clone(),
-                        http: None,
-                        tls12: None,
-                        tls13: None,
-                        dpi: Some(detail),
+                        latency_ms: Some(started.elapsed().as_millis() as u64),
+                        ping_ms: None,
+                        detail,
+                        http: Some(http),
+                        tls12: Some(tls12),
+                        tls13: Some(tls13),
+                        dpi: None,
                     };
                 }
                 let mut check = check_https(url, timeout_dur).await;
@@ -618,40 +601,16 @@ async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool, kind: TestKi
 }
 
 #[cfg(test)]
-mod dpi_tests {
-    use super::{classify_dpi_download, DpiReadEnd};
+mod net_error_tests {
+    use super::friendly_net_error;
 
     #[test]
-    fn http_errors_are_not_success_or_freeze() {
-        let (ok, detail) = classify_dpi_download(403, 18_000, DpiReadEnd::TimedOut);
-        assert!(!ok);
-        assert_eq!(detail, "HTTP 403");
-        let (ok, detail) = classify_dpi_download(500, 24_000, DpiReadEnd::ReachedLimit);
-        assert!(!ok);
-        assert_eq!(detail, "HTTP 500");
-    }
-
-    #[test]
-    fn short_completed_response_is_not_freeze() {
-        let (ok, detail) = classify_dpi_download(200, 18_000, DpiReadEnd::Completed);
-        assert!(!ok);
-        assert_eq!(detail, "мало данных · 18000 байт");
-    }
-
-    #[test]
-    fn stall_in_16_20kb_is_freeze() {
-        let (ok, detail) = classify_dpi_download(200, 18_432, DpiReadEnd::TimedOut);
-        assert!(!ok);
-        assert_eq!(detail, "FREEZE · 18432 байт");
-        let (ok, detail) = classify_dpi_download(200, 17_000, DpiReadEnd::Interrupted);
-        assert!(!ok);
-        assert_eq!(detail, "FREEZE · 17000 байт");
-    }
-
-    #[test]
-    fn download_over_20kb_is_ok() {
-        let (ok, detail) = classify_dpi_download(200, 20_480, DpiReadEnd::ReachedLimit);
-        assert!(ok);
-        assert!(detail.starts_with("OK"));
+    fn raw_reqwest_errors_become_short_russian_labels() {
+        assert_eq!(
+            friendly_net_error("error sending request for url (https://discord.com/)"),
+            "Сбой"
+        );
+        assert_eq!(friendly_net_error("operation timed out"), "Таймаут");
+        assert_eq!(friendly_net_error("connection reset by peer"), "Сброс");
     }
 }

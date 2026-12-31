@@ -17,6 +17,7 @@ dirs.workspace = true
 parking_lot.workspace = true
 url = "2"
 futures-util = "0.3"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

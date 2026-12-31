@@ -1,4 +1,5 @@
-use aeroway_core::bypass::BypassController;
+use aeroway_core::bypass::{BypassController, BypassStatus, LaunchMode};
+use aeroway_core::diagnostics;
 use aeroway_core::game_filter::{self, GameFilterState};
 use aeroway_core::paths::AerowayPaths;
 use aeroway_core::test_runner::{TestController, TestMode, TestRequest};
@@ -219,6 +220,7 @@ fn sort_best_results_first() {
             pass_percent: 0,
             avg_ping_ms: Some(80),
             rank: None,
+            dpi_blocked: false,
             checks: vec![],
         },
         StrategyTestResult {
@@ -231,6 +233,7 @@ fn sort_best_results_first() {
             pass_percent: 0,
             avg_ping_ms: Some(40),
             rank: None,
+            dpi_blocked: false,
             checks: vec![],
         },
         StrategyTestResult {
@@ -243,6 +246,7 @@ fn sort_best_results_first() {
             pass_percent: 0,
             avg_ping_ms: Some(20),
             rank: None,
+            dpi_blocked: false,
             checks: vec![],
         },
     ];
@@ -262,6 +266,7 @@ fn sort_best_results_first() {
         pass_percent: 0,
         avg_ping_ms: None,
         rank: None,
+        dpi_blocked: false,
         checks: vec![],
     }];
     sort_results(&mut zero);
@@ -285,6 +290,7 @@ fn save_and_load_test_results() {
         pass_percent: 0,
         avg_ping_ms: Some(42),
         rank: None,
+        dpi_blocked: false,
         checks: vec![],
     }];
     sort_results(&mut results);
@@ -421,6 +427,30 @@ fn seed_packaged_lists(dest: &Path) {
         };
         std::fs::copy(&path, dest.join(name)).unwrap();
     }
+}
+
+#[test]
+fn diagnostics_returns_structured_russian_checks() {
+    let (_dir, paths) = isolated_paths();
+    paths.ensure_layout().unwrap();
+    let report = diagnostics::run(
+        &paths,
+        BypassStatus {
+            running: false,
+            strategy_id: None,
+            strategy_name: None,
+            mode: LaunchMode::Process,
+            pid: None,
+            uptime_secs: None,
+        },
+    );
+    assert!(!report.checks.is_empty());
+    assert!(report.checks.iter().any(|item| item.id == "admin"));
+    assert!(report.checks.iter().any(|item| item.id == "lists"));
+    assert!(report.text.contains("Права администратора"));
+    assert!(report.lines.iter().all(|line| {
+        line.starts_with('✓') || line.starts_with('⚠') || line.starts_with('✗') || line.starts_with('○')
+    }));
 }
 
 #[test]

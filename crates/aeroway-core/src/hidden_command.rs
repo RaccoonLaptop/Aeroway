@@ -6,10 +6,17 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Собирает команду без всплывающего окна на Windows.
 pub fn hidden_command(program: impl AsRef<OsStr>) -> Command {
+    hidden_command_with_stdio(program, Stdio::null(), Stdio::null())
+}
+
+/// Собирает скрытую команду и сохраняет stdout/stderr для диагностики.
+pub fn hidden_command_capture(program: impl AsRef<OsStr>) -> Command {
+    hidden_command_with_stdio(program, Stdio::piped(), Stdio::piped())
+}
+
+fn hidden_command_with_stdio(program: impl AsRef<OsStr>, stdout: Stdio, stderr: Stdio) -> Command {
     let mut cmd = Command::new(program);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.stdin(Stdio::null()).stdout(stdout).stderr(stderr);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

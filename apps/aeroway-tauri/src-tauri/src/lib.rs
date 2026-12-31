@@ -3,6 +3,9 @@ use aeroway_core::diagnostics::DiagnosticReport;
 use aeroway_core::engine::{AppSnapshot, Engine};
 use aeroway_core::strategies::{Strategy, StrategyValidation};
 use aeroway_core::game_filter::GameFilterState;
+use aeroway_core::service_tools::{
+    ActiveFakes, DiscordCacheReport, HostsCheck, HostsUpdateResult, IpsetState, IpsetUpdateResult,
+};
 use aeroway_core::test_runner::{TestProgress, TestRequest};
 use aeroway_core::update::UpdateManifest;
 use aeroway_core::youtube_ws::YoutubeWsMode;
@@ -83,6 +86,45 @@ fn write_list(state: tauri::State<Arc<AppState>>, name: String, contents: String
 #[tauri::command]
 fn diagnostics(state: tauri::State<Arc<AppState>>) -> DiagnosticReport {
     state.engine.diagnostics()
+}
+
+#[tauri::command]
+fn set_ipset_mode(state: tauri::State<Arc<AppState>>, mode: String) -> Result<IpsetState, String> {
+    state.engine.set_ipset_mode(&mode).map_err(err_text)
+}
+
+#[tauri::command]
+async fn update_ipset(state: tauri::State<'_, Arc<AppState>>) -> Result<IpsetUpdateResult, String> {
+    state.engine.update_ipset().await.map_err(err_text)
+}
+
+#[tauri::command]
+async fn check_hosts(state: tauri::State<'_, Arc<AppState>>) -> Result<HostsCheck, String> {
+    state.engine.check_hosts().await.map_err(err_text)
+}
+
+#[tauri::command]
+async fn update_hosts(state: tauri::State<'_, Arc<AppState>>) -> Result<HostsUpdateResult, String> {
+    state.engine.update_hosts().await.map_err(err_text)
+}
+
+#[tauri::command]
+fn open_hosts_folder(state: tauri::State<Arc<AppState>>) -> Result<(), String> {
+    state.engine.open_hosts_folder().map_err(err_text)
+}
+
+#[tauri::command]
+fn set_active_fake(
+    state: tauri::State<Arc<AppState>>,
+    kind: String,
+    fake_name: String,
+) -> Result<ActiveFakes, String> {
+    state.engine.set_active_fake(&kind, &fake_name).map_err(err_text)
+}
+
+#[tauri::command]
+fn clear_discord_cache(state: tauri::State<Arc<AppState>>) -> DiscordCacheReport {
+    state.engine.clear_discord_cache()
 }
 
 #[tauri::command]
@@ -325,6 +367,13 @@ pub fn run() {
             read_list,
             write_list,
             diagnostics,
+            set_ipset_mode,
+            update_ipset,
+            check_hosts,
+            update_hosts,
+            open_hosts_folder,
+            set_active_fake,
+            clear_discord_cache,
             save_user_strategy,
             duplicate_strategy,
             delete_user_strategy,

@@ -3,6 +3,33 @@ use crate::bypass::BypassStatus;
 use crate::paths::AerowayPaths;
 use crate::windivert;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use crate::hidden_command::hidden_command_capture;
+#[cfg(windows)]
+use std::fs;
+#[cfg(windows)]
+use std::path::Path;
+
+/// Статус одной проверки диагностики.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckStatus {
+    Ok,
+    Warn,
+    Error,
+    Info,
+}
+
+/// Одна проверка диагностики для интерфейса и копирования.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiagnosticCheck {
+    pub id: String,
+    pub name: String,
+    pub status: CheckStatus,
+    pub summary: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
 
 /// Результат диагностики файлов и служб.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -18,6 +45,8 @@ pub struct DiagnosticReport {
     pub strategies_present: bool,
     pub bypass: BypassStatus,
     pub notes: Vec<String>,
+    #[serde(default)]
+    pub checks: Vec<DiagnosticCheck>,
     #[serde(default)]
     pub lines: Vec<String>,
     #[serde(default)]
@@ -39,6 +68,8 @@ pub fn run(paths: &AerowayPaths, bypass: BypassStatus) -> DiagnosticReport {
     if !admin::is_elevated() {
         notes.push("Программа запущена без прав администратора. Обход не сможет открыть WinDivert.".into());
     }
+
+    let checks = collect_checks(paths, &bypass, winws2_present);
     let mut report = DiagnosticReport {
         elevated: admin::is_elevated(),
         winws2_present,
@@ -51,6 +82,7 @@ pub fn run(paths: &AerowayPaths, bypass: BypassStatus) -> DiagnosticReport {
         strategies_present: paths.strategies_json.exists(),
         bypass,
         notes,
+        checks,
         lines: Vec::new(),
         text: String::new(),
     };
@@ -59,8 +91,655 @@ pub fn run(paths: &AerowayPaths, bypass: BypassStatus) -> DiagnosticReport {
     report
 }
 
+fn collect_checks(paths: &AerowayPaths, bypass: &BypassStatus, winws2_present: bool) -> Vec<DiagnosticCheck> {
+    let mut checks = Vec::new();
+    checks.push(if admin::is_elevated() {
+        check("admin", "Права администратора", CheckStatus::Ok, "есть", None)
+    } else {
+        check(
+            "admin",
+            "Права администратора",
+            CheckStatus::Error,
+            "нет прав администратора",
+            Some("Обход не сможет открыть WinDivert.".into()),
+        )
+    });
+
+    checks.push(file_check(
+        "winws2",
+        "Движок winws2.exe",
+        winws2_present,
+        "найден",
+        "не найден",
+    ));
+    checks.push(list_files_check(paths));
+    checks.push(lua_files_check(paths));
+    checks.push(check(
+        "strategies",
+        "Каталог стратегий",
+        if paths.strategies_json.exists() {
+            CheckStatus::Ok
+        } else {
+            CheckStatus::Error
+        },
+        if paths.strategies_json.exists() {
+            "загружен"
+        } else {
+            "не найден"
+        },
+        None,
+    ));
+    checks.push(bypass_check(bypass));
+    checks.push(windivert_files_check(paths));
+
+    #[cfg(windows)]
+    {
+        checks.extend(windows_checks(paths, bypass));
+    }
+    #[cfg(not(windows))]
+    {
+        checks.push(check(
+            "windows-only",
+            "Системные проверки Windows",
+            CheckStatus::Info,
+            "доступны только на Windows",
+            Some("BFE, прокси, TCP timestamps, hosts и конфликтующие службы проверяются в установленной сборке.".into()),
+        ));
+        let _ = paths;
+    }
+    checks
+}
+
+fn list_files_check(paths: &AerowayPaths) -> DiagnosticCheck {
+    let required = [
+        "list-general.txt",
+        "list-google.txt",
+        "list-exclude.txt",
+        "ipset-all.txt",
+        "ipset-exclude.txt",
+    ];
+    let missing: Vec<&str> = required
+        .iter()
+        .copied()
+        .filter(|name| !paths.lists_dir.join(name).exists())
+        .collect();
+    if missing.is_empty() {
+        check("lists", "Списки доменов", CheckStatus::Ok, "найдены", None)
+    } else {
+        check(
+            "lists",
+            "Списки доменов",
+            CheckStatus::Error,
+            "не хватает файлов",
+            Some(missing.join(", ")),
+        )
+    }
+}
+
+fn lua_files_check(paths: &AerowayPaths) -> DiagnosticCheck {
+    let required = ["blobs.lua", "zapret-lib.lua", "zapret-antidpi.lua"];
+    let missing: Vec<&str> = required
+        .iter()
+        .copied()
+        .filter(|name| !paths.lua_dir.join(name).exists())
+        .collect();
+    if missing.is_empty() {
+        check("lua", "Lua-скрипты", CheckStatus::Ok, "найдены", None)
+    } else {
+        check(
+            "lua",
+            "Lua-скрипты",
+            CheckStatus::Error,
+            "не хватает файлов",
+            Some(missing.join(", ")),
+        )
+    }
+}
+
+fn windivert_files_check(paths: &AerowayPaths) -> DiagnosticCheck {
+    let dll = paths.bin_dir.join("WinDivert.dll").exists();
+    let stock = paths.bin_dir.join("WinDivert64.sys").exists();
+    let hide = paths.bin_dir.join("Monkey64.sys").exists();
+    if dll && (stock || hide) {
+        let summary = if hide && !stock {
+            "скрытие Monkey активно"
+        } else {
+            "штатный WinDivert64.sys на месте"
+        };
+        check("windivert-files", "Драйвер WinDivert", CheckStatus::Ok, summary, None)
+    } else {
+        check(
+            "windivert-files",
+            "Драйвер WinDivert",
+            CheckStatus::Error,
+            "файлы драйвера не найдены",
+            Some("Нужны WinDivert.dll и WinDivert64.sys либо Monkey64.sys.".into()),
+        )
+    }
+}
+
+fn bypass_check(bypass: &BypassStatus) -> DiagnosticCheck {
+    if bypass.running {
+        let name = bypass.strategy_name.clone().unwrap_or_else(|| "без имени".into());
+        let mode = match bypass.mode {
+            crate::bypass::LaunchMode::Service => "служба",
+            crate::bypass::LaunchMode::Process => "процесс",
+        };
+        let pid = bypass.pid.map(|value| value.to_string()).unwrap_or_else(|| "—".into());
+        let uptime = bypass
+            .uptime_secs
+            .map(|value| format!("{value} с"))
+            .unwrap_or_else(|| "—".into());
+        check(
+            "bypass",
+            "Обход",
+            CheckStatus::Ok,
+            format!("работает — {name}"),
+            Some(format!("режим {mode}, PID {pid}, аптайм {uptime}")),
+        )
+    } else {
+        check("bypass", "Обход", CheckStatus::Info, "остановлен", None)
+    }
+}
+
+#[cfg(windows)]
+fn windows_checks(paths: &AerowayPaths, bypass: &BypassStatus) -> Vec<DiagnosticCheck> {
+    let services = query_services();
+    let processes = query_processes();
+    let mut checks = Vec::new();
+    checks.push(bfe_check(&services));
+    checks.push(proxy_check());
+    checks.push(tcp_timestamps_check());
+    checks.push(adguard_check(&processes));
+    checks.push(named_conflict_check(
+        "killer",
+        "Killer",
+        &services,
+        |name| name.to_ascii_lowercase().contains("killer"),
+        "Killer конфликтует с обходом.",
+    ));
+    checks.push(intel_connectivity_check(&services));
+    checks.push(checkpoint_check(&services));
+    checks.push(named_conflict_check(
+        "smartbyte",
+        "SmartByte",
+        &services,
+        |name| name.to_ascii_lowercase().contains("smartbyte"),
+        "Отключите SmartByte в services.msc.",
+    ));
+    checks.push(vpn_check(&services));
+    checks.push(foreign_bypass_check(paths, bypass, &services));
+    checks.push(windivert_conflict_check(bypass, &services));
+    checks.push(hosts_check());
+    checks.push(process_conflict_check(bypass, &processes));
+    checks
+}
+
+#[cfg(windows)]
+fn bfe_check(services: &[ServiceInfo]) -> DiagnosticCheck {
+    match services.iter().find(|item| item.name.eq_ignore_ascii_case("BFE")) {
+        Some(service) if service.running => {
+            check("bfe", "Base Filtering Engine", CheckStatus::Ok, "служба запущена", None)
+        }
+        Some(_) => check(
+            "bfe",
+            "Base Filtering Engine",
+            CheckStatus::Error,
+            "служба не запущена",
+            Some("BFE нужна WinDivert для перехвата пакетов.".into()),
+        ),
+        None => check(
+            "bfe",
+            "Base Filtering Engine",
+            CheckStatus::Error,
+            "служба не найдена",
+            Some("BFE нужна WinDivert для перехвата пакетов.".into()),
+        ),
+    }
+}
+
+#[cfg(windows)]
+fn proxy_check() -> DiagnosticCheck {
+    let enabled = command_output(
+        "reg",
+        &[
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            "/v",
+            "ProxyEnable",
+        ],
+    );
+    let proxy_on = enabled.to_ascii_lowercase().contains("0x1");
+    if !proxy_on {
+        return check("proxy", "Системный прокси", CheckStatus::Ok, "выключен", None);
+    }
+    let server = command_output(
+        "reg",
+        &[
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            "/v",
+            "ProxyServer",
+        ],
+    );
+    let address = server
+        .lines()
+        .find(|line| line.to_ascii_lowercase().contains("proxyserver"))
+        .and_then(|line| line.split_whitespace().last())
+        .unwrap_or("адрес не указан");
+    check(
+        "proxy",
+        "Системный прокси",
+        CheckStatus::Warn,
+        format!("включён: {address}"),
+        Some("Проверьте адрес или отключите прокси, если он не нужен.".into()),
+    )
+}
+
+#[cfg(windows)]
+fn tcp_timestamps_check() -> DiagnosticCheck {
+    let output = command_output("netsh", &["interface", "tcp", "show", "global"]);
+    let lower = output.to_ascii_lowercase();
+    let timestamps_line = lower
+        .lines()
+        .find(|line| line.contains("timestamp"))
+        .unwrap_or("");
+    if timestamps_line.contains("enabled") || timestamps_line.contains("включ") {
+        check("tcp-timestamps", "TCP timestamps", CheckStatus::Ok, "включены", None)
+    } else if output.trim().is_empty() {
+        check(
+            "tcp-timestamps",
+            "TCP timestamps",
+            CheckStatus::Warn,
+            "не удалось прочитать состояние",
+            Some("Без timestamps часть стратегий работает хуже.".into()),
+        )
+    } else {
+        check(
+            "tcp-timestamps",
+            "TCP timestamps",
+            CheckStatus::Warn,
+            "выключены",
+            Some("Без timestamps часть стратегий работает хуже.".into()),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn adguard_check(processes: &[String]) -> DiagnosticCheck {
+    if processes.iter().any(|name| name.eq_ignore_ascii_case("AdguardSvc.exe") || name.to_ascii_lowercase().contains("adguard")) {
+        check(
+            "adguard",
+            "Adguard",
+            CheckStatus::Error,
+            "найден процесс Adguard",
+            Some("Adguard может мешать Discord.".into()),
+        )
+    } else {
+        check("adguard", "Adguard", CheckStatus::Ok, "не найден", None)
+    }
+}
+
+#[cfg(windows)]
+fn intel_connectivity_check(services: &[ServiceInfo]) -> DiagnosticCheck {
+    let found = services.iter().any(|item| {
+        let name = item.name.to_ascii_lowercase();
+        let display = item.display.to_ascii_lowercase();
+        display.contains("intel(r) connectivity network service")
+            || name.contains("icps")
+            || ((name.contains("intel") || display.contains("intel"))
+                && (name.contains("connectivity") || display.contains("connectivity")))
+    });
+    if found {
+        check(
+            "intel-connectivity",
+            "Intel Connectivity",
+            CheckStatus::Error,
+            "найдена конфликтующая служба",
+            Some("Intel Connectivity Network Service конфликтует с обходом.".into()),
+        )
+    } else {
+        check("intel-connectivity", "Intel Connectivity", CheckStatus::Ok, "не найдена", None)
+    }
+}
+
+#[cfg(windows)]
+fn checkpoint_check(services: &[ServiceInfo]) -> DiagnosticCheck {
+    let found: Vec<String> = services
+        .iter()
+        .filter(|item| {
+            let name = item.name.to_ascii_lowercase();
+            name.contains("tracsrvwrapper") || name.contains("epwd")
+        })
+        .map(|item| item.name.clone())
+        .collect();
+    if found.is_empty() {
+        check("checkpoint", "Check Point", CheckStatus::Ok, "не найден", None)
+    } else {
+        check(
+            "checkpoint",
+            "Check Point",
+            CheckStatus::Error,
+            "найдены конфликтующие службы",
+            Some(found.join(", ")),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn named_conflict_check(
+    id: &str,
+    title: &str,
+    services: &[ServiceInfo],
+    matches: impl Fn(&str) -> bool,
+    detail: &str,
+) -> DiagnosticCheck {
+    let found: Vec<String> = services
+        .iter()
+        .filter(|item| matches(&item.name) || matches(&item.display))
+        .map(|item| item.name.clone())
+        .collect();
+    if found.is_empty() {
+        check(id, title, CheckStatus::Ok, "не найден", None)
+    } else {
+        check(id, title, CheckStatus::Error, "найдены конфликтующие службы", Some(format!("{detail} {}", found.join(", "))))
+    }
+}
+
+#[cfg(windows)]
+fn vpn_check(services: &[ServiceInfo]) -> DiagnosticCheck {
+    let found: Vec<String> = services
+        .iter()
+        .filter(|item| {
+            let name = item.name.to_ascii_lowercase();
+            let display = item.display.to_ascii_lowercase();
+            name.contains("vpn") || display.contains("vpn") || name.contains("happservice")
+        })
+        .map(|item| item.name.clone())
+        .collect();
+    if found.is_empty() {
+        check("vpn", "VPN-службы", CheckStatus::Ok, "не найдены", None)
+    } else {
+        check(
+            "vpn",
+            "VPN-службы",
+            CheckStatus::Warn,
+            "найдены сторонние VPN",
+            Some(format!("Отключите VPN на время обхода: {}", found.join(", "))),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn foreign_bypass_check(paths: &AerowayPaths, bypass: &BypassStatus, services: &[ServiceInfo]) -> DiagnosticCheck {
+    let names = ["GoodbyeDPI", "discordfix_zapret", "winws1", "winws2", "WinDivert", "WinDivert14", "zapret"];
+    let mut found = Vec::new();
+    for name in names {
+        if let Some(service) = services.iter().find(|item| item.name.eq_ignore_ascii_case(name)) {
+            let ours = name.eq_ignore_ascii_case("zapret")
+                && !paths.preview
+                && bypass.running
+                && bypass.mode == crate::bypass::LaunchMode::Service;
+            if !ours {
+                found.push(service.name.clone());
+            }
+        }
+    }
+    if found.is_empty() {
+        check("foreign-bypass", "Чужие службы обхода", CheckStatus::Ok, "не найдены", None)
+    } else {
+        check(
+            "foreign-bypass",
+            "Чужие службы обхода",
+            CheckStatus::Warn,
+            "найдены установленные службы",
+            Some(found.join(", ")),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn windivert_conflict_check(bypass: &BypassStatus, services: &[ServiceInfo]) -> DiagnosticCheck {
+    let active: Vec<String> = services
+        .iter()
+        .filter(|item| {
+            matches!(item.name.to_ascii_lowercase().as_str(), "windivert" | "windivert14") && item.active
+        })
+        .map(|item| item.name.clone())
+        .collect();
+    if active.is_empty() {
+        check("windivert-conflict", "Служба WinDivert", CheckStatus::Ok, "нет зависшего экземпляра", None)
+    } else if bypass.running {
+        check(
+            "windivert-conflict",
+            "Служба WinDivert",
+            CheckStatus::Info,
+            "используется текущим обходом",
+            Some(active.join(", ")),
+        )
+    } else {
+        check(
+            "windivert-conflict",
+            "Служба WinDivert",
+            CheckStatus::Warn,
+            "служба активна при остановленном обходе",
+            Some(format!("Возможен зависший или чужой экземпляр: {}", active.join(", "))),
+        )
+    }
+}
+
+#[cfg(windows)]
+fn hosts_check() -> DiagnosticCheck {
+    let path = std::env::var("SystemRoot")
+        .map(|root| Path::new(&root).join("System32").join("drivers").join("etc").join("hosts"))
+        .unwrap_or_else(|_| Path::new(r"C:\Windows\System32\drivers\etc\hosts").to_path_buf());
+    match fs::read_to_string(&path) {
+        Ok(text) => {
+            let hits = hosts_conflicts(&text);
+            if hits.is_empty() {
+                check("hosts", "Файл hosts", CheckStatus::Ok, "нет записей Discord/YouTube", None)
+            } else {
+                check(
+                    "hosts",
+                    "Файл hosts",
+                    CheckStatus::Warn,
+                    "есть записи, которые ломают обход",
+                    Some(hits.join(", ")),
+                )
+            }
+        }
+        Err(_) => check(
+            "hosts",
+            "Файл hosts",
+            CheckStatus::Info,
+            "не удалось прочитать",
+            Some(path.display().to_string()),
+        ),
+    }
+}
+
+#[cfg(windows)]
+fn process_conflict_check(bypass: &BypassStatus, processes: &[String]) -> DiagnosticCheck {
+    let mut problems = Vec::new();
+    if processes.iter().any(|name| name.eq_ignore_ascii_case("winws.exe")) {
+        problems.push("winws.exe".to_string());
+    }
+    if processes.iter().any(|name| name.eq_ignore_ascii_case("goodbyedpi.exe")) {
+        problems.push("goodbyedpi.exe".to_string());
+    }
+    let winws2 = processes.iter().any(|name| name.eq_ignore_ascii_case("winws2.exe"));
+    if winws2 && !bypass.running {
+        problems.push("чужой winws2.exe".to_string());
+    }
+    if problems.is_empty() {
+        let summary = if winws2 { "работает winws2.exe Aeroway" } else { "конфликтующих процессов нет" };
+        check("processes", "Процессы обхода", CheckStatus::Ok, summary, None)
+    } else {
+        check(
+            "processes",
+            "Процессы обхода",
+            CheckStatus::Error,
+            "найдены конфликтующие процессы",
+            Some(problems.join(", ")),
+        )
+    }
+}
+
+/// Ищет в hosts записи discord/youtube/googlevideo.
+pub fn hosts_conflicts(text: &str) -> Vec<String> {
+    let mut hits = Vec::new();
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        for needle in ["discord", "youtube", "youtu.be", "googlevideo"] {
+            if lower.contains(needle) && !hits.iter().any(|item| item == needle) {
+                hits.push(needle.to_string());
+            }
+        }
+    }
+    hits
+}
+
+#[cfg(windows)]
+#[derive(Debug, Clone)]
+struct ServiceInfo {
+    name: String,
+    display: String,
+    running: bool,
+    active: bool,
+}
+
+#[cfg(windows)]
+fn query_services() -> Vec<ServiceInfo> {
+    let output = command_output("sc", &["query", "state=", "all"]);
+    parse_sc_query(&output)
+}
+
+#[cfg(windows)]
+fn parse_sc_query(output: &str) -> Vec<ServiceInfo> {
+    let mut services = Vec::new();
+    let mut current: Option<ServiceInfo> = None;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix("SERVICE_NAME:") {
+            if let Some(service) = current.take() {
+                services.push(service);
+            }
+            current = Some(ServiceInfo {
+                name: name.trim().to_string(),
+                display: String::new(),
+                running: false,
+                active: false,
+            });
+        } else if let Some(display) = trimmed.strip_prefix("DISPLAY_NAME:") {
+            if let Some(service) = current.as_mut() {
+                service.display = display.trim().to_string();
+            }
+        } else if trimmed.to_ascii_uppercase().contains("STATE") {
+            if let Some(service) = current.as_mut() {
+                let upper = trimmed.to_ascii_uppercase();
+                service.running = upper.contains("RUNNING");
+                service.active = upper.contains("RUNNING") || upper.contains("STOP_PENDING");
+            }
+        }
+    }
+    if let Some(service) = current {
+        services.push(service);
+    }
+    services
+}
+
+#[cfg(windows)]
+fn query_processes() -> Vec<String> {
+    let output = command_output("tasklist", &["/FO", "CSV", "/NH"]);
+    output
+        .lines()
+        .filter_map(|line| {
+            let name = line.trim().trim_start_matches('"');
+            name.split('"').next().map(|value| value.to_string())
+        })
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+#[cfg(windows)]
+fn command_output(program: &str, args: &[&str]) -> String {
+    let mut cmd = hidden_command_capture(program);
+    cmd.args(args);
+    match cmd.output() {
+        Ok(output) => {
+            let stdout = decode_windows_output(&output.stdout);
+            if stdout.trim().is_empty() {
+                decode_windows_output(&output.stderr)
+            } else {
+                stdout
+            }
+        }
+        Err(_) => String::new(),
+    }
+}
+
+#[cfg(windows)]
+fn decode_windows_output(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    bytes.iter().map(|byte| char::from(*byte)).collect()
+}
+
+fn file_check(id: &str, name: &str, ok: bool, yes: &str, no: &str) -> DiagnosticCheck {
+    check(
+        id,
+        name,
+        if ok { CheckStatus::Ok } else { CheckStatus::Error },
+        if ok { yes } else { no },
+        None,
+    )
+}
+
+fn check(
+    id: &str,
+    name: &str,
+    status: CheckStatus,
+    summary: impl Into<String>,
+    detail: Option<String>,
+) -> DiagnosticCheck {
+    DiagnosticCheck {
+        id: id.into(),
+        name: name.into(),
+        status,
+        summary: summary.into(),
+        detail,
+    }
+}
+
 /// Собирает понятный русский текст диагностики.
 pub fn format_lines(report: &DiagnosticReport) -> Vec<String> {
+    if report.checks.is_empty() {
+        return legacy_lines(report);
+    }
+    report.checks.iter().map(format_check).collect()
+}
+
+fn format_check(check: &DiagnosticCheck) -> String {
+    let icon = match check.status {
+        CheckStatus::Ok => "✓",
+        CheckStatus::Warn => "⚠",
+        CheckStatus::Error => "✗",
+        CheckStatus::Info => "○",
+    };
+    match &check.detail {
+        Some(detail) if !detail.is_empty() => {
+            format!("{icon} {}: {} — {detail}", check.name, check.summary)
+        }
+        _ => format!("{icon} {}: {}", check.name, check.summary),
+    }
+}
+
+fn legacy_lines(report: &DiagnosticReport) -> Vec<String> {
     let mut lines = vec![
         if report.elevated {
             "✓ Права администратора: есть".into()
@@ -70,11 +749,6 @@ pub fn format_lines(report: &DiagnosticReport) -> Vec<String> {
         mark(report.winws2_present, "Движок winws2.exe: найден", "Движок winws2.exe: не найден"),
         mark(report.lists_present, "Списки доменов: найдены", "Списки доменов: не найдены"),
         mark(report.lua_present, "Lua-скрипты: найдены", "Lua-скрипты: не найдены"),
-        if report.hide_active {
-            "✓ Драйвер WinDivert: активно скрытие Monkey".into()
-        } else {
-            "✓ Драйвер WinDivert: штатный (скрытие Monkey выключено)".into()
-        },
         mark(
             report.strategies_present,
             "Каталог стратегий: загружен",
@@ -82,33 +756,9 @@ pub fn format_lines(report: &DiagnosticReport) -> Vec<String> {
         ),
     ];
     if report.bypass.running {
-        let name = report
-            .bypass
-            .strategy_name
-            .clone()
-            .unwrap_or_else(|| "без имени".into());
-        let mode = match report.bypass.mode {
-            crate::bypass::LaunchMode::Service => "служба",
-            crate::bypass::LaunchMode::Process => "процесс",
-        };
-        let pid = report
-            .bypass
-            .pid
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "—".into());
-        let uptime = report
-            .bypass
-            .uptime_secs
-            .map(|value| format!("{value} с"))
-            .unwrap_or_else(|| "—".into());
-        lines.push(format!(
-            "● Обход: работает — {name} (режим {mode}, PID {pid}, аптайм {uptime})"
-        ));
+        lines.push("✓ Обход: работает".into());
     } else {
         lines.push("○ Обход: остановлен".into());
-    }
-    for note in &report.notes {
-        lines.push(format!("! {note}"));
     }
     lines
 }
@@ -118,5 +768,19 @@ fn mark(ok: bool, yes: &str, no: &str) -> String {
         format!("✓ {yes}")
     } else {
         format!("✗ {no}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hosts_conflicts;
+
+    #[test]
+    fn hosts_conflicts_finds_discord_and_youtube() {
+        let text = "127.0.0.1 localhost\n0.0.0.0 youtube.com\n# discord.com ignored\n1.2.3.4 googlevideo.com\n";
+        let hits = hosts_conflicts(text);
+        assert!(hits.iter().any(|item| item == "youtube"));
+        assert!(hits.iter().any(|item| item == "googlevideo"));
+        assert!(!hits.iter().any(|item| item == "discord"));
     }
 }

@@ -19,6 +19,7 @@ import {
   type DiagnosticReport,
   type Snapshot,
   type Strategy,
+  type StrategyIssue,
   type StrategyTestResult,
   type TestMode,
   type TestProgress,
@@ -488,15 +489,31 @@ const NEW_STRATEGY_ARGS = [
   "{youtube_ws_profile}",
 ].join("\n");
 
+function errorLinesFor(text: string, issues: StrategyIssue[]): Set<number> {
+  const lines = new Set<number>();
+  const rows = text.split("\n");
+  for (const issue of issues) {
+    if (issue.line > 0) lines.add(issue.line);
+    if (issue.token) {
+      rows.forEach((row, index) => {
+        if (row.trim() === issue.token || row.includes(issue.token)) lines.add(index + 1);
+      });
+    }
+  }
+  return lines;
+}
+
 const PLACEHOLDER_HINT =
   "Плейсхолдеры: {bin}, {lists}, {lua}, {game_filter_tcp}, {game_filter_udp}, {youtube_ws_options}, {youtube_ws_profile}";
 
-function highlightWinws(text: string) {
+function highlightWinws(text: string, errorLines: Set<number>) {
   const token = /(--new\b)|(--[a-z0-9-]+)|(\{[a-z0-9_]+\})|("[^"]*")|(\b\d+(?:-\d+)?\b)/g;
   return text.split("\n").map((line, lineIndex) => {
+    const bad = errorLines.has(lineIndex + 1);
     if (/^\s*(#|::)/.test(line)) {
       return (
-        <span key={lineIndex} className="tok-comment">
+        <span key={lineIndex} className={bad ? "tok-comment syntax-line-error" : "tok-comment"}>
+          {bad && <span className="syntax-error-badge">ошибка</span>}
           {line}
           {"\n"}
         </span>
@@ -514,7 +531,8 @@ function highlightWinws(text: string) {
     }
     if (last < line.length) parts.push({ text: line.slice(last) });
     return (
-      <span key={lineIndex}>
+      <span key={lineIndex} className={bad ? "syntax-line-error" : undefined}>
+        {bad && <span className="syntax-error-badge">ошибка</span>}
         {parts.map((part, partIndex) => (
           <span key={partIndex} className={part.cls}>
             {part.text}
@@ -526,11 +544,11 @@ function highlightWinws(text: string) {
   });
 }
 
-function SyntaxEditor(props: { value: string; onChange: (value: string) => void }) {
+function SyntaxEditor(props: { value: string; errorLines: Set<number>; onChange: (value: string) => void }) {
   return (
     <div className="syntax-wrap">
       <pre className="syntax-highlight" aria-hidden="true">
-        {highlightWinws(props.value)}
+        {highlightWinws(props.value, props.errorLines)}
       </pre>
       <textarea
         className="mono strategy-args syntax-input"
@@ -614,7 +632,7 @@ function StrategiesPage(props: {
     if (strategy) openStrategy(strategy);
   }, [props.strategies]);
 
-  const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
+  const [validation, setValidation] = useState<{ ok: boolean; errors: string[]; issues?: StrategyIssue[] } | null>(null);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
@@ -780,6 +798,7 @@ function StrategiesPage(props: {
                 Аргументы winws2
                 <SyntaxEditor
                   value={editor.argsText}
+                  errorLines={errorLinesFor(editor.argsText, validation?.issues ?? [])}
                   onChange={(value) => {
                     setEditor({ ...editor, argsText: value });
                     setValidation(null);

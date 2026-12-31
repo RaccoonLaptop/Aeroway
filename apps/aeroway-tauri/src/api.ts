@@ -1,3 +1,16 @@
+export type StrategyIssue = {
+  message: string;
+  token: string;
+  line: number;
+  index: number;
+};
+
+export type StrategyValidation = {
+  ok: boolean;
+  errors: string[];
+  issues?: StrategyIssue[];
+};
+
 export type Strategy = {
   id: string;
   name: string;
@@ -443,14 +456,20 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise
     }
     case "validate_strategy": {
       const name = String(args?.name ?? "").trim();
-      const nextArgs = ((args?.args as string[]) ?? []).map((item) => item.trim()).filter(Boolean);
+      const rawArgs = ((args?.args as string[]) ?? []).map((item) => item.trim());
+      const nextArgs = rawArgs.filter(Boolean);
       const errors: string[] = [];
       if (!name) errors.push("укажите название стратегии");
       if (nextArgs.length === 0) errors.push("добавьте хотя бы один аргумент winws2");
-      if (nextArgs.some((item) => item === "--templat" || item.startsWith("--templat="))) {
-        errors.push("Ошибка winws2: template 'h' not found");
-      }
-      return { ok: errors.length === 0, errors } as T;
+      const issues: { message: string; token: string; line: number; index: number }[] = [];
+      rawArgs.forEach((item, index) => {
+        if (item === "--templat" || item.startsWith("--templat=")) {
+          const message = "Неизвестный параметр «--templat». Возможно, вы имели в виду «--template»?";
+          errors.push(message);
+          issues.push({ message, token: item, line: index + 1, index });
+        }
+      });
+      return { ok: errors.length === 0, errors, issues } as T;
     }
     case "reset_strategy": {
       const id = String(args?.id ?? "");
@@ -645,7 +664,7 @@ export const api = {
   deleteUserStrategy: (id: string) => invoke<void>("delete_user_strategy", { id }),
   resetStrategy: (id: string) => invoke<Strategy>("reset_strategy", { id }),
   validateStrategy: (name: string, args: string[]) =>
-    invoke<{ ok: boolean; errors: string[] }>("validate_strategy", { name, args }),
+    invoke<StrategyValidation>("validate_strategy", { name, args }),
   showMain: () => invoke<void>("show_main"),
   quitApp: () => invoke<void>("quit_app"),
   hideTrayMenu: () => invoke<void>("hide_tray_menu"),

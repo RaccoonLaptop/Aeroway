@@ -227,6 +227,9 @@ const KNOWN_PLACEHOLDERS: [&str; 8] = [
 pub struct StrategyValidation {
     pub ok: bool,
     pub errors: Vec<String>,
+    /// Структурированные ошибки с токеном и номером строки редактора.
+    #[serde(default)]
+    pub issues: Vec<crate::winws_syntax::SyntaxIssue>,
 }
 
 /// Проверяет стратегию: синтаксис, плейсхолдеры, кавычки и файлы на диске.
@@ -237,7 +240,29 @@ pub fn validate_strategy(
     lists_dir: &Path,
     lua_dir: &Path,
 ) -> StrategyValidation {
+    validate_strategy_with(
+        name,
+        args,
+        bin_dir,
+        lists_dir,
+        lua_dir,
+        &crate::game_filter::GameFilterState::default(),
+        crate::youtube_ws::YoutubeWsMode::default(),
+    )
+}
+
+/// Проверяет стратегию с явным игровым фильтром и режимом YouTube WS.
+pub fn validate_strategy_with(
+    name: &str,
+    args: &[String],
+    bin_dir: &Path,
+    lists_dir: &Path,
+    lua_dir: &Path,
+    game_filter: &crate::game_filter::GameFilterState,
+    youtube_ws: crate::youtube_ws::YoutubeWsMode,
+) -> StrategyValidation {
     let mut errors = Vec::new();
+    let mut issues = Vec::new();
     if let Err(err) = validate_strategy_fields(name, args) {
         errors.push(err.to_string());
     }
@@ -247,23 +272,27 @@ pub fn validate_strategy(
         if arg.is_empty() || arg.starts_with('#') || arg.starts_with("::") {
             continue;
         }
-        if arg.matches('"').count() % 2 != 0 {
-            errors.push(format!("строка {line}: непарная кавычка"));
-        }
         for placeholder in placeholders(arg) {
             if !KNOWN_PLACEHOLDERS.contains(&placeholder.as_str()) {
-                errors.push(format!("строка {line}: неизвестный плейсхолдер {{{placeholder}}}"));
+                let message = format!("Строка {line}: неизвестный плейсхолдер {{{placeholder}}}.");
+                errors.push(message.clone());
+                issues.push(crate::winws_syntax::SyntaxIssue {
+                    message,
+                    token: arg.to_string(),
+                    line,
+                    index,
+                });
             }
         }
-        if let Some(path) = referenced_file(arg, bin_dir, lists_dir, lua_dir) {
-            if !path.exists() {
-                errors.push(format!("строка {line}: файл не найден: {}", path.display()));
-            }
-        }
+    }
+    for issue in crate::winws_syntax::analyze(args, bin_dir, lists_dir, lua_dir, game_filter, youtube_ws) {
+        errors.push(issue.message.clone());
+        issues.push(issue);
     }
     StrategyValidation {
         ok: errors.is_empty(),
         errors,
+        issues,
     }
 }
 
@@ -279,66 +308,6 @@ fn placeholders(arg: &str) -> Vec<String> {
         rest = &after[end + 1..];
     }
     out
-}
-
-fn referenced_file(
-    arg: &str,
-    bin_dir: &Path,
-    lists_dir: &Path,
-    lua_dir: &Path,
-) -> Option<PathBuf> {
-    let value = arg.split_once('=').map(|(_, right)| right).unwrap_or(arg);
-    let value = value
-        .trim()
-        .trim_matches('"')
-        .trim_start_matches('@')
-        .trim_matches('"');
-    let looks_like_file = arg.contains("--lua-init=")
-        || arg.contains("--hostlist=")
-        || arg.contains("--ipset=")
-        || arg.contains("--ipset-exclude=")
-        || arg.contains("--hostlist-exclude=")
-        || value.ends_with(".lua")
-        || value.ends_with(".txt")
-        || value.ends_with(".bin");
-    if !looks_like_file {
-        return None;
-    }
-    resolve_strategy_path(value, bin_dir, lists_dir, lua_dir)
-}
-
-/// Собирает путь файла стратегии через `Path::join`, без склейки строк.
-///
-/// На Windows `canonicalize()` даёт префикс `\\?\`, и путь вида
-/// `\\?\D:\...\lua/blobs.lua` перестаёт открываться: verbatim-пути не
-/// нормализуют `/` в `\`.
-fn resolve_strategy_path(
-    value: &str,
-    bin_dir: &Path,
-    lists_dir: &Path,
-    lua_dir: &Path,
-) -> Option<PathBuf> {
-    for (token, dir) in [("{bin}", bin_dir), ("{lists}", lists_dir), ("{lua}", lua_dir)] {
-        if let Some(rest) = value.strip_prefix(token) {
-            return Some(join_strategy_path(dir, rest));
-        }
-    }
-    if value.contains('/') || value.contains('\\') {
-        Some(join_strategy_path(Path::new(""), value))
-    } else {
-        None
-    }
-}
-
-fn join_strategy_path(dir: &Path, rest: &str) -> PathBuf {
-    let mut path = dir.to_path_buf();
-    for part in rest.split(['/', '\\']) {
-        if part.is_empty() || part == "." {
-            continue;
-        }
-        path.push(part);
-    }
-    path
 }
 
 /// Убирает пустые строки аргументов.

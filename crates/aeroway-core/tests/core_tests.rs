@@ -801,6 +801,90 @@ fn validate_strategy_finds_placeholder_files_with_mixed_separators() {
     assert!(missing.errors.iter().any(|item| item.contains("missing-script.lua")));
 }
 
+fn syntax_dirs() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+    let root = repo_root();
+    let dir = tempfile::tempdir().unwrap();
+    let lists = dir.path().join("lists");
+    std::fs::create_dir_all(&lists).unwrap();
+    for entry in std::fs::read_dir(root.join("packaging/lists")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::copy(&path, lists.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    aeroway_core::paths::ensure_user_lists(&lists).unwrap();
+    (
+        dir,
+        root.join("packaging/zapret/bin"),
+        lists,
+        root.join("packaging/zapret/lua"),
+    )
+}
+
+fn syntax_report(args: &[&str]) -> aeroway_core::strategies::StrategyValidation {
+    let (_dir, bin, lists, lua) = syntax_dirs();
+    let args: Vec<String> = args.iter().map(|item| (*item).to_string()).collect();
+    validate_strategy("Проверка", &args, &bin, &lists, &lua)
+}
+
+#[test]
+fn builtin_strategies_pass_static_winws2_validator() {
+    let (_dir, bin, lists, lua) = syntax_dirs();
+    let catalog = catalog();
+    assert_eq!(catalog.strategies.len(), 25);
+    for strategy in &catalog.strategies {
+        let report = validate_strategy(&strategy.name, &strategy.args, &bin, &lists, &lua);
+        assert!(report.ok, "{}: {:?}", strategy.id, report.errors);
+    }
+    assert!(catalog.get("niko-alt11").is_ok());
+}
+
+#[test]
+fn static_validator_rejects_truncated_flag_and_missing_template() {
+    let truncated = syntax_report(&["--wf-tcp-out=443", "--templat=h"]);
+    assert!(!truncated.ok);
+    assert!(
+        truncated.errors.iter().any(|item| item.contains("--templat") && item.contains("--template")),
+        "{:?}",
+        truncated.errors
+    );
+    assert_eq!(truncated.issues[0].token, "--templat=h");
+
+    let bare = syntax_report(&["--wf-tcp-out=443", "--templat"]);
+    assert!(!bare.ok);
+    assert!(bare.errors.iter().any(|item| item.contains("--template")), "{:?}", bare.errors);
+
+    let missing = syntax_report(&["--wf-tcp-out=443", "--import=h", "--lua-desync=fake"]);
+    assert!(!missing.ok);
+    assert!(
+        missing.errors.iter().any(|item| item.contains("шаблон") && item.contains('h')),
+        "{:?}",
+        missing.errors
+    );
+}
+
+#[test]
+fn static_validator_rejects_bad_ports_payload_range_and_files() {
+    let port = syntax_report(&["--wf-tcp-out=70000"]);
+    assert!(!port.ok, "{:?}", port.errors);
+    let reversed = syntax_report(&["--filter-tcp=443-80"]);
+    assert!(!reversed.ok, "{:?}", reversed.errors);
+    let payload = syntax_report(&["--payload=not_a_payload"]);
+    assert!(!payload.ok, "{:?}", payload.errors);
+    let range = syntax_report(&["--out-range=nope"]);
+    assert!(!range.ok, "{:?}", range.errors);
+
+    let hostlist = syntax_report(&["--hostlist={lists}/missing-hostlist.txt"]);
+    assert!(hostlist.errors.iter().any(|item| item.contains("missing-hostlist.txt")), "{:?}", hostlist.errors);
+    let lua = syntax_report(&["--lua-init=@{lua}/missing-script.lua"]);
+    assert!(lua.errors.iter().any(|item| item.contains("missing-script.lua")), "{:?}", lua.errors);
+    let ipset = syntax_report(&["--ipset={lists}/missing-ipset.txt"]);
+    assert!(ipset.errors.iter().any(|item| item.contains("missing-ipset.txt")), "{:?}", ipset.errors);
+    let blob = syntax_report(&["--blob=demo:@{bin}/missing-blob.bin"]);
+    assert!(!blob.ok, "{:?}", blob.errors);
+    assert!(blob.errors.iter().any(|item| item.contains("blob") || item.contains("missing-blob.bin")), "{:?}", blob.errors);
+}
+
 #[test]
 fn merge_keeps_builtin_and_adds_user_override() {
     let builtin = catalog();

@@ -501,12 +501,14 @@ impl Engine {
             (inner.paths.clone(), launch_context(&inner))
         };
         let cleaned = clean_args(args);
-        let mut report = crate::strategies::validate_strategy(
+        let mut report = crate::strategies::validate_strategy_with(
             name,
-            &cleaned,
+            args,
             &paths.bin_dir,
             &paths.lists_dir,
             &paths.lua_dir,
+            &ctx.game_filter,
+            ctx.youtube_ws,
         );
         if !report.ok {
             return report;
@@ -528,7 +530,13 @@ impl Engine {
         let expanded = crate::strategies::expand_args(&strategy, &ctx);
         if let Err(err) = crate::winws_probe::probe_strategy_args(&winws_exe(&paths), &expanded) {
             report.ok = false;
-            report.errors.push(err);
+            report.errors.push(err.clone());
+            report.issues.push(crate::winws_syntax::SyntaxIssue {
+                message: err,
+                token: probe_token(&expanded),
+                line: 0,
+                index: 0,
+            });
         }
         report
     }
@@ -563,6 +571,14 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+fn probe_token(args: &[String]) -> String {
+    args.iter()
+        .rev()
+        .find(|item| item.starts_with("--"))
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn winws_exe(paths: &AerowayPaths) -> std::path::PathBuf {

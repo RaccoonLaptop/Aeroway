@@ -18,6 +18,7 @@ pub mod net_flow;
 pub mod wave_math;
 pub mod paths;
 pub mod winws_probe;
+pub mod winws_syntax;
 pub mod service_tools;
 pub mod settings;
 pub mod strategies;

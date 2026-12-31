@@ -17,7 +17,8 @@ use tokio::time::timeout;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TestMode {
-    Quick,
+    /// Старый режим «Быстрый» больше не запускается и читается как полный тест.
+    #[serde(alias = "quick")]
     Full,
     Custom,
 }

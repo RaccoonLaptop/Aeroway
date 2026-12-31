@@ -114,7 +114,7 @@ export type Snapshot = {
   test: TestProgress;
 };
 
-export type TestMode = "quick" | "full" | "custom";
+export type TestMode = "full" | "custom";
 export type TestKind = "standard" | "dpi";
 export type DiagnosticStatus = "ok" | "warn" | "error" | "info";
 

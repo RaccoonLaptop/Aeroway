@@ -467,7 +467,7 @@ async fn test_controller_cancel_stops_run() {
                     bypass,
                     strategies,
                     ctx,
-                    aeroway_core::targets::quick_targets(),
+                    aeroway_core::targets::default_targets(),
                     None,
                     aeroway_core::test_runner::TestKind::Standard,
                 )
@@ -506,10 +506,12 @@ async fn test_empty_strategy_list_finishes() {
 
 #[test]
 fn test_request_modes_deserialize() {
-    let quick: TestRequest = serde_json::from_str(r#"{"mode":"quick","strategy_ids":[]}"#).unwrap();
-    assert_eq!(quick.mode, TestMode::Quick);
+    let legacy_quick: TestRequest =
+        serde_json::from_str(r#"{"mode":"quick","strategy_ids":[]}"#).unwrap();
+    assert_eq!(legacy_quick.mode, TestMode::Full);
     let full: TestRequest =
         serde_json::from_str(r#"{"mode":"full","strategy_ids":["general","niko-alt11"]}"#).unwrap();
+    assert_eq!(full.mode, TestMode::Full);
     assert_eq!(full.strategy_ids.len(), 2);
     let custom: TestRequest =
         serde_json::from_str(r#"{"mode":"custom","strategy_ids":["niko-alt11"]}"#).unwrap();

@@ -262,6 +262,28 @@ async function main() {
           }
         }
         if (slug === "test") {
+          if (await page.getByRole("button", { name: "Быстрый" }).count()) {
+            throw new Error("во вкладке Тест стратегий осталась кнопка Быстрый");
+          }
+          const fullMode = page.locator(".segment-modes").getByRole("button", { name: "Полный" });
+          const customMode = page.locator(".segment-modes").getByRole("button", { name: "Выборочно" });
+          if (!(await fullMode.count()) || !(await customMode.count())) {
+            throw new Error("во вкладке Тест стратегий нет режимов Полный и Выборочно");
+          }
+          if (!(await fullMode.evaluate((node) => node.classList.contains("on")))) {
+            throw new Error("по умолчанию не выбран режим Полный");
+          }
+          await customMode.click();
+          if (!(await customMode.evaluate((node) => node.classList.contains("on")))) {
+            throw new Error("режим Выборочно не включился");
+          }
+          if (!(await page.locator(".pick-panel").count())) {
+            throw new Error("режим Выборочно не показал выбор стратегий");
+          }
+          await fullMode.click();
+          if (!(await fullMode.evaluate((node) => node.classList.contains("on")))) {
+            throw new Error("не удалось вернуться в режим Полный");
+          }
           await page.getByRole("button", { name: "Запустить тест" }).click();
           await page.waitForSelector(".progress.running", { timeout: 8000 });
           if (!(await page.locator(".mini-spinner").count())) {

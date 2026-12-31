@@ -352,20 +352,10 @@ impl Engine {
                     .filter_map(|id| inner.catalog.get(id).ok().cloned())
                     .collect()
             };
-            if request.mode == TestMode::Quick && request.strategy_ids.is_empty() {
-                strategies.retain(|s| s.recommended || s.personal);
-                if strategies.len() < 4 {
-                    strategies = inner.catalog.strategies.iter().take(6).cloned().collect();
-                }
-            }
             if request.mode == TestMode::Custom && request.strategy_ids.is_empty() {
                 strategies.clear();
             }
-            let targets: Vec<TestTarget> = if request.mode == TestMode::Quick {
-                targets::quick_targets()
-            } else {
-                targets::default_targets()
-            };
+            let targets: Vec<TestTarget> = targets::default_targets();
             let restore = inner
                 .catalog
                 .get(&inner.settings.last_strategy)

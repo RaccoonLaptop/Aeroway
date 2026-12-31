@@ -38,15 +38,6 @@ pub fn default_targets() -> Vec<TestTarget> {
     ]
 }
 
-pub fn quick_targets() -> Vec<TestTarget> {
-    vec![
-        https("Discord", "DiscordMain", "https://discord.com"),
-        https("YouTube", "YouTubeWeb", "https://www.youtube.com"),
-        https("Cloudflare", "CloudflareWeb", "https://www.cloudflare.com"),
-        ping("DNS", "CloudflareDNS", "1.1.1.1"),
-    ]
-}
-
 pub fn load_targets(path: &Path) -> Vec<TestTarget> {
     let Ok(text) = fs::read_to_string(path) else {
         return default_targets();

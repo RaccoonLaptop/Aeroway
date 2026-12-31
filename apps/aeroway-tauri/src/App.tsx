@@ -858,7 +858,7 @@ function TestPage(props: {
   onRefresh: () => Promise<void>;
   toast: (text: string) => void;
 }) {
-  const [mode, setMode] = useState<TestMode>("quick");
+  const [mode, setMode] = useState<TestMode>("full");
   const [kind, setKind] = useState<"standard" | "dpi">("standard");
   const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("details"));
   const [picked, setPicked] = useState<string[]>([]);
@@ -914,10 +914,7 @@ function TestPage(props: {
             DPI 16–20 КБ
           </button>
         </div>
-        <div className="segment">
-          <button className={mode === "quick" ? "on" : ""} onClick={() => setMode("quick")}>
-            Быстрый
-          </button>
+        <div className="segment segment-modes">
           <button className={mode === "full" ? "on" : ""} onClick={() => setMode("full")}>
             Полный
           </button>

@@ -196,7 +196,6 @@ export default function App() {
   const [selected, setSelected] = useState("niko-alt11");
   const [toasts, setToasts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [autopickBusy, setAutopickBusy] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
 
   const toastTimers = useRef<Record<string, number>>({});
@@ -236,34 +235,6 @@ export default function App() {
     () => snap?.strategies.find((s) => s.id === selected) ?? snap?.strategies[0],
     [snap, selected],
   );
-
-  const runAutopick = async () => {
-    setAutopickBusy(true);
-    try {
-      toast("Автоподбор запущен");
-      const progress = await api.runTest("quick", [], "standard");
-      await refresh();
-      if (progress.cancelled) {
-        toast("Автоподбор отменён. Текущая стратегия не изменена.");
-        return;
-      }
-      const winner = [...(progress.standard?.results ?? progress.results)]
-        .filter((row) => row.pass_percent > 0)
-        .sort((a, b) => b.pass_percent - a.pass_percent || (a.avg_ping_ms ?? 99999) - (b.avg_ping_ms ?? 99999))[0];
-      if (!winner) {
-        toast("Ни одна стратегия не прошла. Текущая стратегия не изменена.");
-        return;
-      }
-      await api.selectStrategy(winner.strategy_id);
-      setSelected(winner.strategy_id);
-      toast(`Автоподбор выбрал ${winner.strategy_name}`);
-      await refresh();
-    } catch (err) {
-      toast(String(err));
-    } finally {
-      setAutopickBusy(false);
-    }
-  };
 
   const toggleConnect = async () => {
     if (!snap) return;
@@ -344,13 +315,6 @@ export default function App() {
                 onToggle={toggleConnect}
                 onChange={() => setPage("strategies")}
                 onService={() => setPage("service")}
-                autopickBusy={autopickBusy}
-                onCancelAutopick={() => {
-                  void api.cancelTest();
-                }}
-                onAutopick={() => {
-                  void runAutopick();
-                }}
                 onAutostart={async (enabled) => {
                   try {
                     await api.setAutostart(enabled);
@@ -410,9 +374,6 @@ function HomePage(props: {
   onChange: () => void;
   onAutostart: (enabled: boolean) => void;
   onService: () => void;
-  onAutopick: () => void;
-  onCancelAutopick: () => void;
-  autopickBusy: boolean;
 }) {
   const running = props.snap.bypass.running;
   const standard = props.selected ? resultFor(standardResults(props.snap.test), props.selected.id) : undefined;
@@ -449,16 +410,8 @@ function HomePage(props: {
           <button className="btn secondary" onClick={props.onChange}>
             Сменить ›
           </button>
-          <button className="btn" onClick={props.autopickBusy ? props.onCancelAutopick : props.onAutopick}>
-            {props.autopickBusy ? "Отменить" : "⚡ Автоподбор"}
-          </button>
         </div>
       </article>
-      {props.autopickBusy && (
-        <p className="muted">
-          Автоподбор: {props.snap.test.current_strategy ?? "подготовка"} · {props.snap.test.current_index}/{props.snap.test.total || "…"}
-        </p>
-      )}
       <div className="quick-strip">
         <label>
           Автозапуск

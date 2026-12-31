@@ -170,8 +170,15 @@ async function main() {
         await clickNav(page, label);
         if (slug === "home") {
           await page.waitForSelector(".power-status", { timeout: 8000 });
-          if (!(await page.getByRole("button", { name: "⚡ Автоподбор" }).count())) {
-            throw new Error("на Главной нет кнопки Автоподбор");
+          if (await page.getByRole("button", { name: "⚡ Автоподбор" }).count()) {
+            throw new Error("на Главной осталась кнопка Автоподбор");
+          }
+          if (!(await page.getByRole("button", { name: "Сменить ›" }).count())) {
+            throw new Error("на Главной нет кнопки Сменить");
+          }
+          const strategyCard = await page.locator(".selected-strategy").boundingBox();
+          if (!strategyCard || strategyCard.width > 408) {
+            throw new Error("карточка выбранной стратегии шире 400px");
           }
           if (!(await page.getByRole("button", { name: "Логи" }).count())) {
             throw new Error("нет кнопки Логи");

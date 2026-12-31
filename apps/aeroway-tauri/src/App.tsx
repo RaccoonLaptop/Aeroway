@@ -212,7 +212,7 @@ export default function App() {
           <div className="status-meta">v{snap?.version ?? "3.0.0"} · winws2</div>
         </div>
       </aside>
-      <main className="content">
+      <main className={`content ${page === "home" ? "content-home" : ""}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={page}

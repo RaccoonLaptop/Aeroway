@@ -117,6 +117,7 @@ button { cursor: pointer; }
 .status-dot.on { background: var(--success); }
 
 .content { padding: 24px 28px; overflow: hidden; }
+.content-home { padding: 0; }
 .page, .fill-page, .home-layout { height: 100%; }
 .fill-page, .home-layout { display: flex; flex-direction: column; min-height: 0; }
 .page-title { margin: 0 0 6px; font-size: 28px; color: #f8fafc; font-weight: 700; }
@@ -134,7 +135,7 @@ button { cursor: pointer; }
 .active-card { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.35); }
 
 .home-layout { gap: 22px; position: relative; }
-.home-layout.airy { justify-content: center; padding: 12px 8px 78px; }
+.home-layout.airy { justify-content: center; padding: 28px 28px 92px; }
 .home-backdrop {
   position: absolute;
   inset: 0;
@@ -142,6 +143,7 @@ button { cursor: pointer; }
   height: 100%;
   pointer-events: none;
   z-index: 0;
+  display: block;
 }
 .home-layout > :not(.home-backdrop) { position: relative; z-index: 1; }
 .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }

@@ -124,10 +124,11 @@ function drawRateChart(
   snapshotNow: number,
 ) {
   if (width < 160 || height < 80) return;
+  const inset = 16;
   const band = Math.min(78, Math.max(54, height * 0.1));
-  const plotLeft = 10;
+  const plotLeft = inset;
   const plotRight = width - 78;
-  const plotBottom = height - 18;
+  const plotBottom = height - inset - 14;
   const plotTop = height - band + 6;
   if (plotRight - plotLeft < 40 || plotBottom - plotTop < 16) return;
 
@@ -157,7 +158,8 @@ function drawRateChart(
   ctx.fillText(formatScale(ceiling), plotRight + 8, plotTop + 4);
   ctx.fillText("0", plotRight + 8, plotBottom + 4);
   ctx.fillText("60 с", plotLeft, plotBottom + 14);
-  ctx.fillText("сейчас", plotRight - 38, plotBottom + 14);
+  const nowLabel = "сейчас";
+  ctx.fillText(nowLabel, plotRight - ctx.measureText(nowLabel).width, plotBottom + 14);
 
   ctx.fillStyle = "rgba(244, 231, 198, 0.82)";
   ctx.font = "13px Segoe UI, sans-serif";

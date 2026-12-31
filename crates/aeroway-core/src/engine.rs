@@ -223,6 +223,35 @@ impl Engine {
         Ok(())
     }
 
+    pub fn winws_logs(&self) -> Vec<crate::bypass::WinwsLogLine> {
+        self.bypass.logs()
+    }
+
+    pub fn clear_winws_logs(&self) {
+        self.bypass.clear_logs();
+    }
+
+    pub fn export_backup(&self) -> Result<crate::backup::BackupExport> {
+        let inner = self.inner.lock();
+        crate::backup::export_backup(&inner.paths)
+    }
+
+    pub fn import_backup(&self, json: &str) -> Result<String> {
+        let backup = crate::backup::parse_backup(json)?;
+        let mut inner = self.inner.lock();
+        let report = crate::backup::apply_backup(&inner.paths, &backup)?;
+        inner.settings = AppSettings::load(&inner.paths.settings_json);
+        inner.settings.youtube_ws = youtube_ws::read_mode(&inner.paths.utils_dir);
+        if inner.paths.preview {
+            inner.settings.run_as_service = false;
+        }
+        let _ = windivert::apply_hide(&inner.paths, inner.settings.hide_windivert);
+        inner.catalog = StrategyCatalog::load_merged(&inner.paths.strategies_json, &inner.paths.user_strategies_json)?;
+        inner.lists = lists::list_files(&inner.paths.lists_dir)?;
+        inner.game_filter = game_filter::read(&inner.paths.utils_dir);
+        Ok(report)
+    }
+
     pub fn diagnostics(&self) -> DiagnosticReport {
         let inner = self.inner.lock();
         diagnostics::run(&inner.paths, self.bypass.status())

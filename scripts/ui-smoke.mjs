@@ -148,6 +148,12 @@ async function main() {
         await clickNav(page, label);
         if (slug === "home") {
           await page.waitForSelector(".power-status", { timeout: 8000 });
+          if (!(await page.getByRole("button", { name: "⚡ Автоподбор" }).count())) {
+            throw new Error("на Главной нет кнопки Автоподбор");
+          }
+          if (!(await page.getByRole("button", { name: "Логи" }).count())) {
+            throw new Error("нет кнопки Логи");
+          }
         } else {
           await page.waitForSelector(".page-title", { timeout: 8000 });
         }
@@ -156,6 +162,12 @@ async function main() {
           const run = page.getByRole("button", { name: "Запустить диагностику" });
           if (await run.count()) await run.click();
           await page.waitForTimeout(250);
+          if (await page.locator(".diag-check", { hasText: "Макет браузера" }).count()) {
+            throw new Error("карточка макета браузера попала в список проверок");
+          }
+        }
+        if (slug === "settings" && !(await page.getByRole("button", { name: "Экспорт настроек" }).count())) {
+          throw new Error("в Настройках нет экспорта");
         }
         await assertLayout(page, `${label} ${viewport.tag}`);
         const file = path.join(outDir, `${slug}-${viewport.tag}.png`);
@@ -178,6 +190,8 @@ async function main() {
     trayUrl.searchParams.set("window", "tray");
     await tray.goto(trayUrl.toString(), { waitUntil: "networkidle" });
     await tray.waitForSelector(".tray-menu", { timeout: 8000 });
+    await tray.waitForSelector(".tray-select-btn", { timeout: 8000 });
+    if (await tray.locator("select").count()) throw new Error("в меню трея остался нативный select");
     const box = await tray.locator(".tray-menu").boundingBox();
     if (!box) throw new Error("меню трея не отрисовалось");
     await tray.setViewportSize({

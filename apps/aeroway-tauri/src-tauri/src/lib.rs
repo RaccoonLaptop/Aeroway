@@ -232,7 +232,7 @@ fn resize_tray_menu(app: tauri::AppHandle, width: f64, height: f64) {
         return;
     };
     let width = width.clamp(240.0, 360.0);
-    let height = height.clamp(160.0, 420.0);
+    let height = height.clamp(160.0, 520.0);
     let _ = window.set_size(tauri::LogicalSize::new(width, height));
     if let Some(tray) = app.try_state::<TrayUi>() {
         if let Ok(guard) = tray.click.lock() {
@@ -241,6 +241,26 @@ fn resize_tray_menu(app: tauri::AppHandle, width: f64, height: f64) {
             }
         }
     }
+}
+
+#[tauri::command]
+fn winws_logs(state: tauri::State<Arc<AppState>>) -> Vec<aeroway_core::bypass::WinwsLogLine> {
+    state.engine.winws_logs()
+}
+
+#[tauri::command]
+fn clear_winws_logs(state: tauri::State<Arc<AppState>>) {
+    state.engine.clear_winws_logs();
+}
+
+#[tauri::command]
+fn export_backup(state: tauri::State<Arc<AppState>>) -> Result<aeroway_core::backup::BackupExport, String> {
+    state.engine.export_backup().map_err(err_text)
+}
+
+#[tauri::command]
+fn import_backup(state: tauri::State<Arc<AppState>>, json: String) -> Result<String, String> {
+    state.engine.import_backup(&json).map_err(err_text)
 }
 
 #[tauri::command]
@@ -499,6 +519,10 @@ pub fn run() {
             quit_app,
             hide_tray_menu,
             resize_tray_menu,
+            winws_logs,
+            clear_winws_logs,
+            export_backup,
+            import_backup,
             test_progress,
             cancel_test,
             run_test,

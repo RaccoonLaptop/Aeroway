@@ -14,7 +14,7 @@ import {
   Shield,
   TestTube2,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type DiagnosticReport,
@@ -136,6 +136,8 @@ export default function App() {
   const [selected, setSelected] = useState("niko-alt11");
   const [toasts, setToasts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [autopickBusy, setAutopickBusy] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
 
   const toast = (text: string) => {
     setToasts((prev) => [...prev, text]);
@@ -168,6 +170,34 @@ export default function App() {
     () => snap?.strategies.find((s) => s.id === selected) ?? snap?.strategies[0],
     [snap, selected],
   );
+
+  const runAutopick = async () => {
+    setAutopickBusy(true);
+    try {
+      toast("Автоподбор запущен");
+      const progress = await api.runTest("quick", [], "standard");
+      await refresh();
+      if (progress.cancelled) {
+        toast("Автоподбор отменён. Текущая стратегия не изменена.");
+        return;
+      }
+      const winner = [...progress.results]
+        .filter((row) => row.pass_percent > 0)
+        .sort((a, b) => b.pass_percent - a.pass_percent || (a.avg_ping_ms ?? 99999) - (b.avg_ping_ms ?? 99999))[0];
+      if (!winner) {
+        toast("Ни одна стратегия не прошла. Текущая стратегия не изменена.");
+        return;
+      }
+      await api.selectStrategy(winner.strategy_id);
+      setSelected(winner.strategy_id);
+      toast(`Автоподбор выбрал ${winner.strategy_name}`);
+      await refresh();
+    } catch (err) {
+      toast(String(err));
+    } finally {
+      setAutopickBusy(false);
+    }
+  };
 
   const toggleConnect = async () => {
     if (!snap) return;
@@ -220,6 +250,9 @@ export default function App() {
             {snap?.bypass.strategy_name ?? selectedStrategy?.name ?? "Стратегия не выбрана"}
           </div>
           <div className="status-meta">v{snap?.version ?? "3.0.0"} · winws2</div>
+          <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => setLogsOpen(true)}>
+            Логи
+          </button>
         </div>
       </aside>
       <main className={`content ${page === "home" ? "content-home" : ""}`}>
@@ -239,6 +272,14 @@ export default function App() {
                 busy={busy}
                 onToggle={toggleConnect}
                 onChange={() => setPage("strategies")}
+                onService={() => setPage("service")}
+                autopickBusy={autopickBusy}
+                onCancelAutopick={() => {
+                  void api.cancelTest();
+                }}
+                onAutopick={() => {
+                  void runAutopick();
+                }}
                 onAutostart={async (enabled) => {
                   try {
                     await api.setAutostart(enabled);
@@ -277,6 +318,7 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
       </main>
+      {logsOpen && <LogsDrawer onClose={() => setLogsOpen(false)} toast={toast} />}
       <div className="toast-wrap">
         {toasts.map((text) => (
           <motion.div key={text} className="toast" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -295,6 +337,10 @@ function HomePage(props: {
   onToggle: () => void;
   onChange: () => void;
   onAutostart: (enabled: boolean) => void;
+  onService: () => void;
+  onAutopick: () => void;
+  onCancelAutopick: () => void;
+  autopickBusy: boolean;
 }) {
   const running = props.snap.bypass.running;
   const result = props.selected ? resultFor(props.snap.test.results, props.selected.id) : undefined;
@@ -325,10 +371,20 @@ function HomePage(props: {
           </div>
           <p className="muted">{summary}</p>
         </div>
-        <button className="btn secondary" onClick={props.onChange}>
-          Сменить ›
-        </button>
+        <div className="strategy-actions">
+          <button className="btn secondary" onClick={props.onChange}>
+            Сменить ›
+          </button>
+          <button className="btn" onClick={props.autopickBusy ? props.onCancelAutopick : props.onAutopick}>
+            {props.autopickBusy ? "Отменить" : "⚡ Автоподбор"}
+          </button>
+        </div>
       </article>
+      {props.autopickBusy && (
+        <p className="muted">
+          Автоподбор: {props.snap.test.current_strategy ?? "подготовка"} · {props.snap.test.current_index}/{props.snap.test.total || "…"}
+        </p>
+      )}
       <div className="quick-strip">
         <label>
           Автозапуск
@@ -339,9 +395,9 @@ function HomePage(props: {
             <i />
           </button>
         </label>
-        <span>YouTube WS: {props.snap.youtube_ws}</span>
-        <span>Monkey: {props.snap.hide_windivert ? "Вкл" : "Выкл"}</span>
-        <span>Режим: {props.snap.settings.run_as_service ? "Служба" : "Процесс"}</span>
+        <button className="status-chip" onClick={props.onService}>YouTube WS: {props.snap.youtube_ws}</button>
+        <button className="status-chip" onClick={props.onService}>Monkey: {props.snap.hide_windivert ? "Вкл" : "Выкл"}</button>
+        <button className="status-chip" onClick={props.onService}>Режим: {props.snap.settings.run_as_service ? "Служба" : "Процесс"}</button>
       </div>
     </section>
   );
@@ -1384,6 +1440,9 @@ function DiagnosticsPage(props: { toast: (text: string) => void }) {
         <div>
           <h2 className="page-title">Диагностика</h2>
           <p className="page-sub">Системные проверки Flowseal и файлы Aeroway.</p>
+          {!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ && (
+            <p className="browser-banner">Макет браузера: ядро Tauri недоступно, показана проверка вёрстки.</p>
+          )}
         </div>
         {checks.length > 0 && (
           <div className="diag-summary">
@@ -1489,6 +1548,51 @@ function DiagnosticsPage(props: { toast: (text: string) => void }) {
   );
 }
 
+function LogsDrawer(props: { onClose: () => void; toast: (text: string) => void }) {
+  const [lines, setLines] = useState<{ ts_ms: number; stream: string; text: string }[]>([]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const load = () => api.winwsLogs().then(setLines).catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 700);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const node = bodyRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [lines]);
+  const text = lines.map((line) => `${new Date(line.ts_ms).toLocaleTimeString()} [${line.stream}] ${line.text}`).join("\n");
+  return (
+    <aside className="logs-drawer">
+      <div className="row">
+        <h3>Логи winws2</h3>
+        <button className="btn secondary" onClick={props.onClose}>Закрыть</button>
+      </div>
+      <div className="mode-row">
+        <button
+          className="btn secondary"
+          onClick={async () => {
+            await navigator.clipboard.writeText(text || "Логов пока нет");
+            props.toast("Логи скопированы");
+          }}
+        >
+          Копировать
+        </button>
+        <button
+          className="btn secondary"
+          onClick={async () => {
+            await api.clearWinwsLogs();
+            setLines([]);
+          }}
+        >
+          Очистить
+        </button>
+      </div>
+      <div className="logs-body" ref={bodyRef}>{text || "Логов пока нет"}</div>
+    </aside>
+  );
+}
+
 function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; onRefresh: () => Promise<void> }) {
   const [updateText, setUpdateText] = useState("Проверка ещё не запускалась.");
   return (
@@ -1526,6 +1630,53 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
             Кнопка «Свернуть» убирает окно в панель задач. Кнопка «Закрыть» прячет Aeroway в трей и выгружает интерфейс.
             Клик по значку в трее снова открывает окно.
           </p>
+        </article>
+        <article className="card">
+          <h3>Резервное копирование</h3>
+          <p className="muted">Сохраняет настройки, пользовательские стратегии и списки *-user.txt в один JSON.</p>
+          <div className="mode-row">
+            <button
+              className="btn"
+              onClick={async () => {
+                try {
+                  const backup = await api.exportBackup();
+                  const blob = new Blob([backup.json], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "aeroway-backup.json";
+                  link.click();
+                  URL.revokeObjectURL(url);
+                  props.toast(`Бэкап сохранён: ${backup.path}`);
+                } catch (err) {
+                  props.toast(String(err));
+                }
+              }}
+            >
+              Экспорт настроек
+            </button>
+            <label className="btn secondary">
+              Импорт настроек
+              <input
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  try {
+                    const json = await file.text();
+                    const report = await api.importBackup(json);
+                    await props.onRefresh();
+                    props.toast(report);
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              />
+            </label>
+          </div>
         </article>
         <article className="card">
           <h3>Обновления</h3>

@@ -125,7 +125,7 @@ function drawRateChart(
 ) {
   if (width < 160 || height < 80) return;
   const inset = 16;
-  const band = Math.min(78, Math.max(54, height * 0.1));
+  const band = Math.min(96, Math.max(68, height * 0.12));
   const plotLeft = inset;
   const plotRight = width - 78;
   const plotBottom = height - inset - 14;
@@ -153,19 +153,30 @@ function drawRateChart(
   ctx.lineTo(plotRight, plotBottom);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(201, 184, 150, 0.47)";
-  ctx.font = "11px Segoe UI, sans-serif";
+  ctx.fillStyle = "rgba(244, 231, 198, 0.92)";
+  ctx.font = "12px Segoe UI, sans-serif";
   ctx.fillText(formatScale(ceiling), plotRight + 8, plotTop + 4);
   ctx.fillText("0", plotRight + 8, plotBottom + 4);
-  ctx.fillText("60 с", plotLeft, plotBottom + 14);
+  ctx.fillStyle = "rgba(201, 184, 150, 0.78)";
+  ctx.fillText("60 с", plotLeft, plotBottom + 16);
   const nowLabel = "сейчас";
-  ctx.fillText(nowLabel, plotRight - ctx.measureText(nowLabel).width, plotBottom + 14);
+  ctx.fillText(nowLabel, plotRight - ctx.measureText(nowLabel).width, plotBottom + 16);
 
-  ctx.fillStyle = "rgba(244, 231, 198, 0.82)";
+  const live = `сейчас ${formatLive(megabitsFromBytes(currentBytes))}`;
+  const peak = `пик ${formatLive(megabitsFromBytes(peakBytes))}`;
   ctx.font = "13px Segoe UI, sans-serif";
-  const live = formatLive(megabitsFromBytes(currentBytes));
   const liveWidth = ctx.measureText(live).width;
-  ctx.fillText(live, (plotLeft + plotRight) / 2 + 36 - liveWidth / 2, (plotTop + plotBottom) / 2 + 4);
+  ctx.font = "12px Segoe UI, sans-serif";
+  const peakWidth = ctx.measureText(peak).width;
+  const labelWidth = Math.max(liveWidth, peakWidth) + 16;
+  ctx.fillStyle = "rgba(5, 11, 27, 0.72)";
+  ctx.fillRect(plotLeft, plotTop + 4, labelWidth, 34);
+  ctx.font = "13px Segoe UI, sans-serif";
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(live, plotLeft + 8, plotTop + 18);
+  ctx.font = "12px Segoe UI, sans-serif";
+  ctx.fillStyle = "#f5c451";
+  ctx.fillText(peak, plotLeft + 8, plotTop + 33);
 
   if (samples.length === 0 || ceilingBytes <= 0) return;
   const points: { x: number; y: number }[] = [];
@@ -184,13 +195,16 @@ function drawRateChart(
   for (const point of points) ctx.lineTo(point.x, point.y);
   ctx.lineTo(points[points.length - 1].x, plotBottom);
   ctx.closePath();
-  ctx.fillStyle = "rgba(224, 178, 64, 0.15)";
+  const fill = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
+  fill.addColorStop(0, "rgba(245, 196, 81, 0.38)");
+  fill.addColorStop(1, "rgba(245, 196, 81, 0.04)");
+  ctx.fillStyle = fill;
   ctx.fill();
 
   ctx.beginPath();
   ctx.moveTo(points[0].x, points[0].y);
   for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
-  ctx.strokeStyle = "rgba(224, 178, 64, 0.80)";
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(245, 196, 81, 0.95)";
+  ctx.lineWidth = 2;
   ctx.stroke();
 }

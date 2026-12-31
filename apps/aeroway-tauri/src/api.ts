@@ -369,7 +369,6 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
         { id: "lua", name: "Lua-скрипты", status: "ok", summary: "найдены" },
         { id: "strategies", name: "Каталог стратегий", status: "ok", summary: "загружен" },
         { id: "bypass", name: "Обход", status: "info", summary: "остановлен" },
-        { id: "preview", name: "Макет браузера", status: "info", summary: "ядро Tauri недоступно", detail: "Показан макет для проверки вёрстки." },
       ];
       const icon = { ok: "✓", warn: "⚠", error: "✗", info: "○" } as const;
       const lines = checks.map((item) => {
@@ -484,7 +483,14 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
       return undefined as T;
     }
     case "enable_tcp_timestamps":
+    case "clear_winws_logs":
       return undefined as T;
+    case "winws_logs":
+      return [] as T;
+    case "export_backup":
+      return { path: "браузер", json: JSON.stringify({ version: 1, settings: mockSnap.settings, user_strategies: [], user_lists: {} }) } as T;
+    case "import_backup":
+      return "Импорт в браузере недоступен" as T;
     case "resize_tray_menu":
     case "hide_tray_menu":
     case "show_main":
@@ -537,4 +543,8 @@ export const api = {
     invoke<TestProgress>("run_test", { request: { mode, strategy_ids: strategyIds, kind } }),
   checkUpdate: () => invoke<{ version: string; installerUrl: string } | null>("check_update"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  winwsLogs: () => invoke<{ ts_ms: number; stream: string; text: string }[]>("winws_logs"),
+  clearWinwsLogs: () => invoke<void>("clear_winws_logs"),
+  exportBackup: () => invoke<{ path: string; json: string }>("export_backup"),
+  importBackup: (json: string) => invoke<string>("import_backup", { json }),
 };

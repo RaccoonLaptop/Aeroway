@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod autostart;
+pub mod backup;
 pub mod bandwidth_scale;
 pub mod bypass;
 pub mod diagnostics;

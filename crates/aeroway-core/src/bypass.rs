@@ -5,10 +5,12 @@ use crate::strategies::{expand_args, LaunchContext, Strategy};
 use crate::windivert;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader};
 use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Режим запуска winws2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +19,16 @@ pub enum LaunchMode {
     Process,
     Service,
 }
+
+/// Одна строка живого лога winws2.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WinwsLogLine {
+    pub ts_ms: u64,
+    pub stream: String,
+    pub text: String,
+}
+
+const LOG_LIMIT: usize = 200;
 
 /// Текущее состояние обхода.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +55,7 @@ struct Inner {
 #[derive(Clone)]
 pub struct BypassController {
     inner: Arc<Mutex<Inner>>,
+    logs: Arc<Mutex<VecDeque<WinwsLogLine>>>,
 }
 
 impl Default for BypassController {
@@ -54,6 +67,7 @@ impl Default for BypassController {
 impl BypassController {
     pub fn new() -> Self {
         Self {
+            logs: Arc::new(Mutex::new(VecDeque::new())),
             inner: Arc::new(Mutex::new(Inner {
                 child: None,
                 strategy_id: None,
@@ -69,6 +83,14 @@ impl BypassController {
     /// Помечает контроллер как Preview: глобальная служба zapret больше не считается своей.
     pub fn set_preview(&self, preview: bool) {
         self.inner.lock().preview = preview;
+    }
+
+    pub fn logs(&self) -> Vec<WinwsLogLine> {
+        self.logs.lock().iter().cloned().collect()
+    }
+
+    pub fn clear_logs(&self) {
+        self.logs.lock().clear();
     }
 
     pub fn status(&self) -> BypassStatus {
@@ -143,8 +165,8 @@ impl BypassController {
         cmd.args(args)
             .current_dir(&paths.bin_dir)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         if !cfg!(windows) {
             // На Linux winws2 нет: имитируем успешный запуск для UI-проверки.
             let mut inner = self.inner.lock();
@@ -154,9 +176,15 @@ impl BypassController {
             inner.started_at = Some(Instant::now());
             return Ok(());
         }
-        let child = cmd.spawn().map_err(|e| {
+        let mut child = cmd.spawn().map_err(|e| {
             AerowayError::msg(format!("не удалось запустить winws2: {e}"))
         })?;
+        if let Some(stdout) = child.stdout.take() {
+            spawn_log_reader(stdout, self.logs.clone(), "stdout");
+        }
+        if let Some(stderr) = child.stderr.take() {
+            spawn_log_reader(stderr, self.logs.clone(), "stderr");
+        }
         thread::sleep(Duration::from_millis(400));
         let mut inner = self.inner.lock();
         inner.child = Some(child);
@@ -256,6 +284,31 @@ fn kill_winws2() {
             .args(["/F", "/IM", "winws2.exe", "/T"])
             .status();
     }
+}
+
+fn spawn_log_reader<R: std::io::Read + Send + 'static>(
+    stream: R,
+    logs: Arc<Mutex<VecDeque<WinwsLogLine>>>,
+    name: &'static str,
+) {
+    thread::spawn(move || {
+        let reader = BufReader::new(stream);
+        for line in reader.lines().map_while(|line| line.ok()) {
+            let ts_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|value| value.as_millis() as u64)
+                .unwrap_or(0);
+            let mut buf = logs.lock();
+            if buf.len() >= LOG_LIMIT {
+                buf.pop_front();
+            }
+            buf.push_back(WinwsLogLine {
+                ts_ms,
+                stream: name.into(),
+                text: line,
+            });
+        }
+    });
 }
 
 fn service_is_running() -> bool {

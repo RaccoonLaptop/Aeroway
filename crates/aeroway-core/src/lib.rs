@@ -9,6 +9,7 @@ pub mod engine;
 pub mod error;
 pub mod flow_trace;
 pub mod game_filter;
+pub mod hidden_command;
 pub mod lists;
 pub mod net_flow;
 pub mod wave_math;
@@ -22,6 +23,7 @@ pub mod windivert;
 pub mod youtube_ws;
 
 pub use engine::{AppSnapshot, Engine};
+pub use hidden_command::hidden_command;
 pub use net_flow::NetSpeed;
 pub use error::{AerowayError, Result};
 pub use strategies::{Strategy, StrategyCatalog, UserStrategyFile};

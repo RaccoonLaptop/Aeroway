@@ -1,10 +1,11 @@
 use crate::error::{AerowayError, Result};
+use crate::hidden_command::hidden_command;
 use crate::paths::AerowayPaths;
 use crate::strategies::{expand_args, LaunchContext, Strategy};
 use crate::windivert;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +35,8 @@ struct Inner {
     strategy_name: Option<String>,
     mode: LaunchMode,
     started_at: Option<Instant>,
+    preview: bool,
+    preview_started_service: bool,
 }
 
 /// Управляет процессом или службой winws2.
@@ -57,8 +60,15 @@ impl BypassController {
                 strategy_name: None,
                 mode: LaunchMode::Process,
                 started_at: None,
+                preview: false,
+                preview_started_service: false,
             })),
         }
+    }
+
+    /// Помечает контроллер как Preview: глобальная служба zapret больше не считается своей.
+    pub fn set_preview(&self, preview: bool) {
+        self.inner.lock().preview = preview;
     }
 
     pub fn status(&self) -> BypassStatus {
@@ -75,7 +85,11 @@ impl BypassController {
                 Err(_) => {}
             }
         }
-        let service_running = service_is_running();
+        let service_running = if inner.preview {
+            inner.preview_started_service && service_is_running()
+        } else {
+            service_is_running()
+        };
         let running = inner.child.is_some() || service_running || inner.started_at.is_some();
         BypassStatus {
             running,
@@ -106,7 +120,14 @@ impl BypassController {
         let args = expand_args(strategy, ctx);
         match mode {
             LaunchMode::Process => self.start_process(paths, strategy, &exe, &args)?,
-            LaunchMode::Service => self.start_service(paths, strategy, &exe, &args)?,
+            LaunchMode::Service => {
+                if paths.preview {
+                    return Err(AerowayError::msg(
+                        "в режиме Preview служба Windows недоступна, чтобы не трогать глобальный Aeroway",
+                    ));
+                }
+                self.start_service(paths, strategy, &exe, &args)?;
+            }
         }
         Ok(self.status())
     }
@@ -118,18 +139,12 @@ impl BypassController {
         exe: &std::path::Path,
         args: &[String],
     ) -> Result<()> {
-        let mut cmd = Command::new(exe);
+        let mut cmd = hidden_command(exe);
         cmd.args(args)
             .current_dir(&paths.bin_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
         if !cfg!(windows) {
             // На Linux winws2 нет: имитируем успешный запуск для UI-проверки.
             let mut inner = self.inner.lock();
@@ -159,8 +174,8 @@ impl BypassController {
         exe: &std::path::Path,
         args: &[String],
     ) -> Result<()> {
-        let _ = Command::new("sc").args(["stop", "zapret"]).status();
-        let _ = Command::new("sc").args(["delete", "zapret"]).status();
+        let _ = hidden_command("sc").args(["stop", "zapret"]).status();
+        let _ = hidden_command("sc").args(["delete", "zapret"]).status();
         thread::sleep(Duration::from_millis(300));
         let mut bin_path = format!("\"{}\" --chdir=\"{}\"", exe.display(), paths.bin_dir.display());
         for arg in args {
@@ -171,7 +186,7 @@ impl BypassController {
                 bin_path.push_str(arg);
             }
         }
-        let create = Command::new("sc")
+        let create = hidden_command("sc")
             .args([
                 "create",
                 "zapret",
@@ -194,7 +209,7 @@ impl BypassController {
         if !create.map(|s| s.success()).unwrap_or(false) {
             return Err(AerowayError::msg("не удалось создать службу zapret"));
         }
-        let start = Command::new("sc").args(["start", "zapret"]).status()?;
+        let start = hidden_command("sc").args(["start", "zapret"]).status()?;
         if !start.success() {
             return Err(AerowayError::msg("не удалось запустить службу zapret"));
         }
@@ -203,6 +218,7 @@ impl BypassController {
         inner.strategy_name = Some(strategy.name.clone());
         inner.mode = LaunchMode::Service;
         inner.started_at = Some(Instant::now());
+        inner.preview_started_service = inner.preview;
         Ok(())
     }
 
@@ -212,14 +228,23 @@ impl BypassController {
             let _ = child.kill();
             let _ = child.wait();
         }
+        let preview = inner.preview;
+        let preview_started_service = inner.preview_started_service;
         drop(inner);
-        kill_winws2();
-        let _ = Command::new("sc").args(["stop", "zapret"]).status();
-        windivert::stop_driver_services();
+        if preview {
+            if preview_started_service {
+                let _ = hidden_command("sc").args(["stop", "zapret"]).status();
+            }
+        } else {
+            kill_winws2();
+            let _ = hidden_command("sc").args(["stop", "zapret"]).status();
+            windivert::stop_driver_services();
+        }
         let mut inner = self.inner.lock();
         inner.strategy_id = None;
         inner.strategy_name = None;
         inner.started_at = None;
+        inner.preview_started_service = false;
         Ok(())
     }
 }
@@ -227,10 +252,8 @@ impl BypassController {
 fn kill_winws2() {
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        let _ = hidden_command("taskkill")
             .args(["/F", "/IM", "winws2.exe", "/T"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
             .status();
     }
 }
@@ -238,15 +261,44 @@ fn kill_winws2() {
 fn service_is_running() -> bool {
     #[cfg(windows)]
     {
-        Command::new("sc")
-            .args(["query", "zapret"])
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).contains("RUNNING"))
-            .unwrap_or(false)
+        windows_service_is_running("zapret")
     }
     #[cfg(not(windows))]
     {
         false
+    }
+}
+
+#[cfg(windows)]
+fn windows_service_is_running(name: &str) -> bool {
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
+    };
+
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return false;
+        }
+        let service = OpenServiceW(scm, wide.as_ptr(), SERVICE_QUERY_STATUS);
+        if service.is_null() {
+            CloseServiceHandle(scm);
+            return false;
+        }
+        let mut status = SERVICE_STATUS {
+            dwServiceType: 0,
+            dwCurrentState: 0,
+            dwControlsAccepted: 0,
+            dwWin32ExitCode: 0,
+            dwServiceSpecificExitCode: 0,
+            dwCheckPoint: 0,
+            dwWaitHint: 0,
+        };
+        let ok = QueryServiceStatus(service, &mut status);
+        CloseServiceHandle(service);
+        CloseServiceHandle(scm);
+        ok != 0 && status.dwCurrentState == SERVICE_RUNNING
     }
 }

@@ -1,8 +1,8 @@
 use crate::error::{AerowayError, Result};
+use crate::hidden_command::hidden_command;
 use crate::paths::AerowayPaths;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
@@ -12,7 +12,9 @@ const HIDE_SYS: &str = "Monkey64.sys";
 
 /// Включает или выключает скрытие WinDivert пакетом bol-van (служба Monkey).
 pub fn apply_hide(paths: &AerowayPaths, hide: bool) -> Result<()> {
-    stop_driver_services();
+    if !paths.preview {
+        stop_driver_services();
+    }
     let source = paths.windivert_dir.join(if hide { "hide" } else { "stock" });
     if !source.join(DLL).exists() {
         return Err(AerowayError::msg(
@@ -28,8 +30,10 @@ pub fn apply_hide(paths: &AerowayPaths, hide: bool) -> Result<()> {
         copy_retry(&source.join(STOCK_SYS), &paths.bin_dir.join(STOCK_SYS))?;
         copy_retry(&source.join(DLL), &paths.bin_dir.join(DLL))?;
         delete_retry(&paths.bin_dir.join(HIDE_SYS))?;
-        let _ = Command::new("sc").args(["stop", "Monkey"]).status();
-        let _ = Command::new("sc").args(["delete", "Monkey"]).status();
+        if !paths.preview {
+            let _ = hidden_command("sc").args(["stop", "Monkey"]).status();
+            let _ = hidden_command("sc").args(["delete", "Monkey"]).status();
+        }
     }
     Ok(())
 }
@@ -40,7 +44,7 @@ pub fn hide_is_active(bin_dir: &Path) -> bool {
 
 pub fn stop_driver_services() {
     for name in ["zapret", "WinDivert", "WinDivert14", "Monkey"] {
-        let _ = Command::new("sc").args(["stop", name]).status();
+        let _ = hidden_command("sc").args(["stop", name]).status();
     }
     thread::sleep(Duration::from_millis(250));
 }

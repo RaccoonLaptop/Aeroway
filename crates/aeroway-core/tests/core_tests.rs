@@ -504,6 +504,18 @@ fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
     assert_eq!(paths.lists_dir, data.path().join("lists"));
     assert!(paths.lists_dir.join("list-general.txt").exists());
     assert!(!paths.data_dir.ends_with("Aeroway"));
+    let mut engine_paths = AerowayPaths::from_install_dir(repo_root()).unwrap();
+    engine_paths.preview = true;
+    engine_paths.data_dir = data.path().to_path_buf();
+    engine_paths.utils_dir = engine_paths.data_dir.clone();
+    engine_paths.lists_dir = data.path().join("lists");
+    engine_paths.settings_json = data.path().join("settings.json");
+    engine_paths.test_results_json = data.path().join("test_results.json");
+    engine_paths.user_strategies_json = data.path().join("user_strategies.json");
+    let engine = Engine::load_from(engine_paths).unwrap();
+    let err = engine.set_run_as_service(true).unwrap_err().to_string();
+    assert!(err.contains("Preview"));
+    assert!(!engine.snapshot().unwrap().settings.run_as_service);
 }
 
 fn fs_write_preview_install(root: &std::path::Path) {

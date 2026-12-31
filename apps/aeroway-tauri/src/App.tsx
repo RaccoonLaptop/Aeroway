@@ -924,8 +924,12 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             <button
               className={`switch ${props.snap.settings.run_as_service ? "on" : ""}`}
               onClick={async () => {
-                await api.setRunAsService(!props.snap.settings.run_as_service);
-                await props.onRefresh();
+                try {
+                  await api.setRunAsService(!props.snap.settings.run_as_service);
+                  await props.onRefresh();
+                } catch (err) {
+                  props.toast(String(err));
+                }
               }}
             >
               <i />

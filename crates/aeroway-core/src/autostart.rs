@@ -1,7 +1,7 @@
 use crate::error::{AerowayError, Result};
 use std::env;
 #[cfg(windows)]
-use std::process::Command;
+use crate::hidden_command::hidden_command;
 
 #[cfg(windows)]
 const TASK_NAME: &str = "Aeroway_Autostart";
@@ -38,7 +38,7 @@ pub fn set_enabled(enabled: bool) -> Result<()> {
 pub fn is_enabled() -> bool {
     #[cfg(windows)]
     {
-        Command::new("schtasks")
+        hidden_command("schtasks")
             .args(["/Query", "/TN", task_name()])
             .status()
             .map(|s| s.success())
@@ -54,7 +54,7 @@ fn enable() -> Result<()> {
     let exe = env::current_exe().map_err(|e| AerowayError::msg(e.to_string()))?;
     #[cfg(windows)]
     {
-        let status = Command::new("schtasks")
+        let status = hidden_command("schtasks")
             .args([
                 "/Create",
                 "/F",
@@ -83,7 +83,7 @@ fn enable() -> Result<()> {
 fn disable() -> Result<()> {
     #[cfg(windows)]
     {
-        let _ = Command::new("schtasks")
+        let _ = hidden_command("schtasks")
             .args(["/Delete", "/F", "/TN", task_name()])
             .status();
     }

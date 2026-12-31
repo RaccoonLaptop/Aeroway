@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pilot-debug",
+  "description": "Права tauri-plugin-pilot только для debug-прогона UI",
+  "windows": ["main", "tray-menu"],
+  "permissions": ["pilot:default"]
+}

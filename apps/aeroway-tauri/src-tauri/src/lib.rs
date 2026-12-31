@@ -351,8 +351,10 @@ pub fn run() {
         runtime: Mutex::new(()),
     });
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(all(debug_assertions, feature = "pilot"))]
+    let builder = builder.plugin(tauri_plugin_pilot::init());
+    builder
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             snapshot,

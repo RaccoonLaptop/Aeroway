@@ -246,33 +246,33 @@ fn bypass_check(bypass: &BypassStatus) -> DiagnosticCheck {
 fn windows_checks(paths: &AerowayPaths, bypass: &BypassStatus) -> Vec<DiagnosticCheck> {
     let services = query_services();
     let processes = query_processes();
-    let mut checks = Vec::new();
-    checks.push(bfe_check(&services));
-    checks.push(proxy_check());
-    checks.push(tcp_timestamps_check());
-    checks.push(adguard_check(&processes));
-    checks.push(named_conflict_check(
-        "killer",
-        "Killer",
-        &services,
-        |name| name.to_ascii_lowercase().contains("killer"),
-        "Killer конфликтует с обходом.",
-    ));
-    checks.push(intel_connectivity_check(&services));
-    checks.push(checkpoint_check(&services));
-    checks.push(named_conflict_check(
-        "smartbyte",
-        "SmartByte",
-        &services,
-        |name| name.to_ascii_lowercase().contains("smartbyte"),
-        "Отключите SmartByte в services.msc.",
-    ));
-    checks.push(vpn_check(&services));
-    checks.push(foreign_bypass_check(paths, bypass, &services));
-    checks.push(windivert_conflict_check(bypass, &services));
-    checks.push(hosts_check());
-    checks.push(process_conflict_check(bypass, &processes));
-    checks
+    vec![
+        bfe_check(&services),
+        proxy_check(),
+        tcp_timestamps_check(),
+        adguard_check(&processes),
+        named_conflict_check(
+            "killer",
+            "Killer",
+            &services,
+            |name| name.to_ascii_lowercase().contains("killer"),
+            "Killer конфликтует с обходом.",
+        ),
+        intel_connectivity_check(&services),
+        checkpoint_check(&services),
+        named_conflict_check(
+            "smartbyte",
+            "SmartByte",
+            &services,
+            |name| name.to_ascii_lowercase().contains("smartbyte"),
+            "Отключите SmartByte в services.msc.",
+        ),
+        vpn_check(&services),
+        foreign_bypass_check(paths, bypass, &services),
+        windivert_conflict_check(bypass, &services),
+        hosts_check(),
+        process_conflict_check(bypass, &processes),
+    ]
 }
 
 #[cfg(windows)]

@@ -10,6 +10,7 @@
 apps/aeroway-tauri/dist/
 apps/aeroway-tauri/src-tauri/gen/
 agent-tools-strategies/
+artifacts/
 
 # IDE
 .vs/

@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+/**
+ * Headless UI smoke для Aeroway.
+ * Открывает 6 вкладок на 1920×1080 и 1280×800, ловит ошибки консоли,
+ * проверяет обрезание/переполнение и сохраняет скриншоты.
+ *
+ * Запуск:
+ *   node scripts/ui-smoke.mjs
+ *   UI_SMOKE_URL=http://127.0.0.1:4173 node scripts/ui-smoke.mjs
+ */
+
+import { createRequire } from "node:module";
+import { mkdir, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const uiDir = path.join(root, "apps/aeroway-tauri");
+const outDir = process.env.UI_SMOKE_OUT || path.join(root, "artifacts/ui-smoke");
+const pages = [
+  ["Главная", "home"],
+  ["Стратегии", "strategies"],
+  ["Тест стратегий", "test"],
+  ["Списки", "lists"],
+  ["Сервис", "service"],
+  ["Настройки", "settings"],
+];
+const viewports = [
+  { width: 1920, height: 1080, tag: "1920x1080" },
+  { width: 1280, height: 800, tag: "1280x800" },
+];
+
+function loadPlaywright() {
+  try {
+    return require("playwright");
+  } catch {
+    try {
+      return require(path.join(uiDir, "node_modules/playwright"));
+    } catch {
+      throw new Error("Не найден playwright. Установите: npm i -D playwright");
+    }
+  }
+}
+
+async function waitForUrl(url, timeoutMs = 30000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {
+      // сервер ещё поднимается
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`UI не ответил: ${url}`);
+}
+
+async function ensurePreview() {
+  if (process.env.UI_SMOKE_URL) {
+    await waitForUrl(process.env.UI_SMOKE_URL);
+    return { url: process.env.UI_SMOKE_URL, stop: async () => undefined };
+  }
+  const url = "http://127.0.0.1:4173";
+  try {
+    await waitForUrl(url, 1500);
+    return { url, stop: async () => undefined };
+  } catch {
+    // preview ещё не запущен
+  }
+  const child = spawn("npm", ["run", "preview", "--", "--host", "127.0.0.1", "--port", "4173"], {
+    cwd: uiDir,
+    stdio: "ignore",
+    detached: false,
+  });
+  await waitForUrl(url);
+  return {
+    url,
+    stop: async () => {
+      child.kill("SIGTERM");
+    },
+  };
+}
+
+async function clickNav(page, label) {
+  const buttons = page.locator("button.nav-btn");
+  const count = await buttons.count();
+  for (let index = 0; index < count; index += 1) {
+    const text = (await buttons.nth(index).innerText()).trim();
+    if (text.includes(label)) {
+      await buttons.nth(index).click();
+      return;
+    }
+  }
+  throw new Error(`Не найдена вкладка ${label}`);
+}
+
+async function assertLayout(page, label) {
+  const problems = await page.evaluate(() => {
+    const issues = [];
+    const content = document.querySelector(".content");
+    if (content) {
+      const box = content.getBoundingClientRect();
+      if (box.width < window.innerWidth * 0.7) {
+        issues.push(`узкая рабочая область: ${Math.round(box.width)}px`);
+      }
+    }
+    const nodes = [...document.querySelectorAll("h2, h3, button, .page-title, .card")];
+    for (const node of nodes) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      if (node.scrollWidth > node.clientWidth + 2 && style.overflowX === "hidden") {
+        issues.push(`обрезан текст: ${(node.textContent || "").trim().slice(0, 40)}`);
+      }
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 2) {
+      issues.push("горизонтальное переполнение страницы");
+    }
+    return issues;
+  });
+  if (problems.length > 0) {
+    throw new Error(`${label}: ${problems.join("; ")}`);
+  }
+}
+
+async function main() {
+  const { chromium } = loadPlaywright();
+  await mkdir(outDir, { recursive: true });
+  const preview = await ensurePreview();
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--no-sandbox"],
+  });
+  const report = [];
+  try {
+    for (const viewport of viewports) {
+      const page = await browser.newPage({ viewport });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      await page.goto(preview.url, { waitUntil: "networkidle" });
+      for (const [label, slug] of pages) {
+        await clickNav(page, label);
+        if (slug === "home") {
+          await page.waitForSelector(".power-status", { timeout: 8000 });
+        } else {
+          await page.waitForSelector(".page-title", { timeout: 8000 });
+        }
+        await page.waitForTimeout(350);
+        if (slug === "service") {
+          const run = page.getByRole("button", { name: "Запустить диагностику" });
+          if (await run.count()) await run.click();
+          await page.waitForTimeout(250);
+        }
+        await assertLayout(page, `${label} ${viewport.tag}`);
+        const file = path.join(outDir, `${slug}-${viewport.tag}.png`);
+        await page.screenshot({ path: file, fullPage: false });
+        report.push(file);
+      }
+      const fatal = errors.filter((item) => !item.includes("Download the React DevTools"));
+      if (fatal.length > 0) {
+        throw new Error(`Ошибки консоли на ${viewport.tag}: ${fatal.join(" | ")}`);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await preview.stop();
+  }
+  await writeFile(path.join(outDir, "report.json"), JSON.stringify({ ok: true, screenshots: report }, null, 2));
+  console.log(`UI smoke OK, скриншоты: ${outDir}`);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

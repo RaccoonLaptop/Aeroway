@@ -27,7 +27,18 @@ cd apps/aeroway-tauri && npm ci && npm run build
 cargo build -p aeroway-tauri --release
 ```
 
-Windows-установщики собирает workflow `.github/workflows/windows-installers.yml`: продакшн `Aeroway-Setup.exe` и тестовый `Aeroway-Preview-Setup.exe`. Продакшн ставится в `%LOCALAPPDATA%\Aeroway\Aeroway.exe`. Preview ставится в `%LOCALAPPDATA%\Aeroway-Preview` и не трогает глобальную установку Aeroway.
+Пайплайн `.github/workflows/release-test.yml` сначала гоняет тесты, clippy, сборку UI и headless smoke со скриншотами, и только потом собирает Inno Setup: продакшн `Aeroway-Setup.exe` и тестовый `Aeroway-Preview-Setup.exe`. Продакшн ставится в `%LOCALAPPDATA%\Aeroway\Aeroway.exe`. Preview ставится в `%LOCALAPPDATA%\Aeroway-Preview` и не трогает глобальную установку Aeroway.
+
+Debug-прогон через tauri-pilot:
+
+```bash
+cargo build -p aeroway-tauri --features pilot
+# capability pilot-debug подключается конфигом apps/aeroway-tauri/src-tauri/tauri.pilot.conf.json
+tauri-pilot run scripts/pilot-smoke.toml
+node scripts/ui-smoke.mjs
+```
+
+Правила интерфейса: [DESIGN.md](DESIGN.md).
 
 ## Лицензия
 

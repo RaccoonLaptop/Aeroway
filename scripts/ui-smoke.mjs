@@ -29,8 +29,13 @@ const pages = [
   ["Настройки", "settings"],
 ];
 const viewports = [
-  { width: 1920, height: 1080, tag: "1920x1080" },
-  { width: 1280, height: 800, tag: "1280x800" },
+  { width: 1920, height: 1080, tag: "1920x1080", scale: 1 },
+  { width: 1280, height: 800, tag: "1280x800", scale: 1 },
+  { width: 1180, height: 760, tag: "1180x760", scale: 1 },
+  { width: 1280, height: 720, tag: "1280x720", scale: 1 },
+  { width: 1366, height: 768, tag: "1366x768", scale: 1 },
+  { width: 1536, height: 864, tag: "1536x864", scale: 1.25 },
+  { width: 1600, height: 900, tag: "1600x900", scale: 1.5 },
 ];
 
 function loadPlaywright() {
@@ -159,7 +164,10 @@ async function main() {
   const report = [];
   try {
     for (const viewport of viewports) {
-      const page = await browser.newPage({ viewport });
+      const page = await browser.newPage({
+        viewport: { width: viewport.width, height: viewport.height },
+        deviceScaleFactor: viewport.scale ?? 1,
+      });
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       page.on("console", (message) => {
@@ -172,6 +180,9 @@ async function main() {
           await page.waitForSelector(".power-status", { timeout: 8000 });
           if (await page.getByRole("button", { name: "⚡ Автоподбор" }).count()) {
             throw new Error("на Главной осталась кнопка Автоподбор");
+          }
+          if ((await page.locator("body").innerText()).includes("Автоподбор")) {
+            throw new Error("на Главной остался текст Автоподбор");
           }
           if (!(await page.getByRole("button", { name: "Сменить ›" }).count())) {
             throw new Error("на Главной нет кнопки Сменить");
@@ -339,9 +350,13 @@ async function main() {
           await page.waitForSelector(".detail-grid.standard", { timeout: 8000 });
         }
         await assertLayout(page, `${label} ${viewport.tag}`);
-        const file = path.join(outDir, `${slug}-${viewport.tag}.png`);
-        await page.screenshot({ path: file, fullPage: false });
-        report.push(file);
+        if (viewport.tag === "1920x1080" || viewport.tag === "1280x800") {
+          const file = path.join(outDir, `${slug}-${viewport.tag}.png`);
+          await page.screenshot({ path: file, fullPage: false });
+          report.push(file);
+        } else {
+          report.push(`${slug}-${viewport.tag}`);
+        }
       }
       const fatal = errors.filter((item) => !item.includes("Download the React DevTools"));
       if (fatal.length > 0) {

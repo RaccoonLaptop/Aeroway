@@ -100,6 +100,21 @@ jobs:
       - name: Сборка Aeroway
         run: cargo build -p aeroway-tauri --release --locked
 
+      - name: Проверить, что exe содержит свежий фронтенд
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $html = Get-Content "apps/aeroway-tauri/dist/index.html" -Raw
+          if ($html -notmatch 'assets/(index-[A-Za-z0-9_-]+\.js)') { throw "в dist/index.html нет свежего JS" }
+          $js = $Matches[1]
+          if ($html -notmatch 'assets/(index-[A-Za-z0-9_-]+\.css)') { throw "в dist/index.html нет свежего CSS" }
+          $css = $Matches[1]
+          $bytes = [System.IO.File]::ReadAllBytes("target/release/aeroway-tauri.exe")
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          if ($text -notmatch [regex]::Escape($js)) { throw "Aeroway.exe не содержит свежий $js" }
+          if ($text -notmatch [regex]::Escape($css)) { throw "Aeroway.exe не содержит свежий $css" }
+          Write-Host "exe содержит $js и $css"
+
       - name: Установка Inno Setup
         shell: pwsh
         run: |
@@ -115,6 +130,9 @@ jobs:
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           New-Item -ItemType Directory -Path $stage | Out-Null
           Copy-Item "target/release/aeroway-tauri.exe" "$stage/Aeroway.exe"
+          $built = (Get-FileHash "target/release/aeroway-tauri.exe" -Algorithm SHA256).Hash
+          $staged = (Get-FileHash "$stage/Aeroway.exe" -Algorithm SHA256).Hash
+          if ($built -ne $staged) { throw "в staging попал не свежий Aeroway.exe" }
           Copy-Item "packaging/strategies.json" "$stage/strategies.json"
           New-Item -ItemType Directory -Path "$stage/zapret" | Out-Null
           Copy-Item "packaging/zapret/bin" "$stage/zapret/bin" -Recurse

@@ -322,8 +322,41 @@ fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(err_text)
 }
 
+fn ui_fingerprint() -> &'static str {
+    option_env!("AEROWAY_UI_FINGERPRINT").unwrap_or("dev")
+}
+
+fn ui_page() -> String {
+    format!("index.html?ui={}", ui_fingerprint())
+}
+
+fn ui_marker_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let state = app.try_state::<Arc<AppState>>()?;
+    let snap = state.engine.snapshot().ok()?;
+    Some(std::path::PathBuf::from(snap.data_dir).join("ui-fingerprint"))
+}
+
+fn refresh_stale_webview(app: &AppHandle, window: &tauri::WebviewWindow) {
+    let Some(marker) = ui_marker_path(app) else {
+        return;
+    };
+    let current = ui_fingerprint();
+    let previous = std::fs::read_to_string(&marker).unwrap_or_default();
+    if previous.trim() == current {
+        return;
+    }
+    // WebView2 кэширует index.html: без сброса после обновления окно показывает прошлую сборку.
+    let _ = window.clear_all_browsing_data();
+    let _ = window.eval("window.location.reload()");
+    if let Some(parent) = marker.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(marker, current);
+}
+
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        refresh_stale_webview(app, &window);
         let _ = window.show();
         let _ = window.set_focus();
         return;
@@ -342,21 +375,24 @@ fn show_main_window(app: &AppHandle) {
     } else {
         "Aeroway"
     };
-    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let page = ui_page();
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.clone().into()))
         .title(title)
         .inner_size(1180.0, 760.0)
         .min_inner_size(980.0, 640.0)
         .decorations(false);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone()).unwrap_or_else(|_| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.clone().into()))
                 .title(title)
                 .inner_size(1180.0, 760.0)
                 .min_inner_size(980.0, 640.0)
                 .decorations(false)
         });
     }
-    let _ = builder.build();
+    if let Ok(window) = builder.build() {
+        refresh_stale_webview(app, &window);
+    }
 }
 
 const TRAY_MENU_WIDTH: f64 = 280.0;

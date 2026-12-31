@@ -130,6 +130,31 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+function ProcessRunning(const ImageName: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := Exec(
+    ExpandConstant('{cmd}'),
+    '/C tasklist /FI "IMAGENAME eq ' + ImageName + '" | find /I "' + ImageName + '"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode) and (ResultCode = 0);
+end;
+
+procedure WaitUntilStopped(const ImageName: String);
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to 20 do
+  begin
+    if not ProcessRunning(ImageName) then
+      Exit;
+    Sleep(250);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopProcess('Aeroway.exe');
@@ -137,6 +162,8 @@ begin
   StopProcess('Aeroway-Dev.exe');
   StopProcess('winws.exe');
   StopProcess('winws2.exe');
+  WaitUntilStopped('Aeroway.exe');
+  WaitUntilStopped('winws2.exe');
   NeedsRestart := False;
   Result := '';
 end;

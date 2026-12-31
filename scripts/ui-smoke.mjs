@@ -167,6 +167,29 @@ async function main() {
       }
       await page.close();
     }
+    const tray = await browser.newPage({ viewport: { width: 280, height: 320 } });
+    const trayErrors = [];
+    tray.on("pageerror", (error) => trayErrors.push(String(error)));
+    tray.on("console", (message) => {
+      if (message.type() === "error") trayErrors.push(message.text());
+    });
+    const trayUrl = new URL(preview.url);
+    trayUrl.searchParams.set("window", "tray");
+    await tray.goto(trayUrl.toString(), { waitUntil: "networkidle" });
+    await tray.waitForSelector(".tray-menu", { timeout: 8000 });
+    const box = await tray.locator(".tray-menu").boundingBox();
+    if (!box) throw new Error("меню трея не отрисовалось");
+    await tray.setViewportSize({
+      width: Math.max(240, Math.ceil(box.width)),
+      height: Math.max(160, Math.ceil(box.height)),
+    });
+    if (trayErrors.length > 0) {
+      throw new Error(`Ошибки консоли меню трея: ${trayErrors.join(" | ")}`);
+    }
+    const trayFile = path.join(outDir, "tray-menu.png");
+    await tray.screenshot({ path: trayFile, fullPage: false });
+    report.push(trayFile);
+    await tray.close();
   } finally {
     await browser.close();
     await preview.stop();

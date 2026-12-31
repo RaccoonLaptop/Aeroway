@@ -338,7 +338,7 @@ fn proxy_check() -> DiagnosticCheck {
 
 #[cfg(windows)]
 fn tcp_timestamps_check() -> DiagnosticCheck {
-    let output = command_output("netsh", &["interface", "tcp", "show", "global"]);
+    let output = command_output("cmd", &["/C", "chcp 437 >nul && netsh interface tcp show global"]);
     let lower = output.to_ascii_lowercase();
     let timestamps_line = lower
         .lines()
@@ -533,9 +533,9 @@ fn hosts_check() -> DiagnosticCheck {
     let path = std::env::var("SystemRoot")
         .map(|root| Path::new(&root).join("System32").join("drivers").join("etc").join("hosts"))
         .unwrap_or_else(|_| Path::new(r"C:\Windows\System32\drivers\etc\hosts").to_path_buf());
-    match fs::read_to_string(&path) {
-        Ok(text) => {
-            let hits = hosts_conflicts(&text);
+    match crate::service_tools::read_hosts_file(&path) {
+        Ok(file) => {
+            let hits = hosts_conflicts(&file.text);
             if hits.is_empty() {
                 check("hosts", "Файл hosts", CheckStatus::Ok, "нет записей Discord/YouTube", None)
             } else {
@@ -548,11 +548,11 @@ fn hosts_check() -> DiagnosticCheck {
                 )
             }
         }
-        Err(_) => check(
+        Err(err) => check(
             "hosts",
             "Файл hosts",
-            CheckStatus::Info,
-            "не удалось прочитать",
+            CheckStatus::Warn,
+            err.to_string(),
             Some(path.display().to_string()),
         ),
     }
@@ -687,7 +687,8 @@ fn decode_windows_output(bytes: &[u8]) -> String {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return text.to_string();
     }
-    bytes.iter().map(|byte| char::from(*byte)).collect()
+    let (decoded, _, _) = encoding_rs::IBM866.decode(bytes);
+    decoded.into_owned()
 }
 
 fn file_check(id: &str, name: &str, ok: bool, yes: &str, no: &str) -> DiagnosticCheck {

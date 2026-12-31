@@ -1,58 +1,109 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Snapshot } from "./api";
 
 export function TrayMenu() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [error, setError] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const refresh = () => {
+    api.snapshot().then(setSnap).catch((err) => setError(String(err)));
+  };
 
   useEffect(() => {
-    const refresh = () => {
-      api.snapshot().then(setSnap).catch(() => undefined);
-    };
     refresh();
     const timer = window.setInterval(refresh, 500);
     const onBlur = () => {
       void api.hideTrayMenu();
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        void api.hideTrayMenu();
+      }
+    };
     window.addEventListener("blur", onBlur);
+    window.addEventListener("keydown", onKey);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("keydown", onKey);
     };
   }, []);
 
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node) return;
+    const height = Math.ceil(node.scrollHeight);
+    void api.resizeTrayMenu(280, height);
+  }, [snap, error]);
+
   const running = Boolean(snap?.bypass.running);
-  const strategy = snap?.bypass.strategy_name ?? snap?.strategies.find((item) => item.id === snap.settings.last_strategy)?.name ?? "Стратегия не выбрана";
+  const selected = snap?.settings.last_strategy ?? "";
+
+  const run = async (action: () => Promise<void>) => {
+    try {
+      setError("");
+      await action();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
 
   return (
-    <div className="tray-menu">
+    <div className="tray-menu" ref={rootRef}>
       <div className="tray-status">
         <span className={`status-dot ${running ? "on" : ""}`} />
         <strong>{running ? "Подключено" : "Отключено"}</strong>
       </div>
-      <p className="tray-strategy">{strategy}</p>
+      <label className="tray-label">
+        Стратегия
+        <select
+          value={selected}
+          onChange={(event) => {
+            const id = event.target.value;
+            void run(async () => {
+              await api.selectStrategy(id);
+              await api.hideTrayMenu();
+            });
+          }}
+        >
+          {(snap?.strategies ?? []).map((strategy) => (
+            <option key={strategy.id} value={strategy.id}>
+              {strategy.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="tray-sep" />
       <button
         className="tray-btn"
-        onClick={async () => {
-          if (!snap) return;
-          if (running) await api.stop();
-          else await api.start(snap.settings.last_strategy);
-          setSnap(await api.snapshot());
-        }}
+        onClick={() =>
+          void run(async () => {
+            if (!snap) return;
+            if (running) await api.stop();
+            else await api.start(snap.settings.last_strategy);
+            await api.hideTrayMenu();
+          })
+        }
       >
-        {running ? "Выключить" : "Включить"}
+        {running ? "⏹ Остановить обход" : "▶ Запустить обход"}
       </button>
       <button
         className="tray-btn"
-        onClick={async () => {
-          await api.showMain();
-          await api.hideTrayMenu();
-        }}
+        onClick={() =>
+          void run(async () => {
+            await api.showMain();
+            await api.hideTrayMenu();
+          })
+        }
       >
         Открыть Aeroway
       </button>
-      <button className="tray-btn danger" onClick={() => void api.quitApp()}>
+      <div className="tray-sep" />
+      <button className="tray-btn danger" onClick={() => void run(async () => api.quitApp())}>
         Выход
       </button>
+      {error && <p className="tray-error">{error}</p>}
     </div>
   );
 }

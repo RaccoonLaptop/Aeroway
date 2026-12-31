@@ -76,6 +76,8 @@ pub struct StrategyTestResult {
     pub rank: Option<u8>,
     #[serde(default)]
     pub dpi_blocked: bool,
+    #[serde(default)]
+    pub kind: TestKind,
     pub checks: Vec<TargetCheck>,
 }
 
@@ -413,6 +415,7 @@ impl TestController {
                     avg_ping_ms: None,
                     rank: None,
                     dpi_blocked: false,
+                    kind,
                     checks: vec![TargetCheck {
                         key: "winws2".into(),
                         group: "Система".into(),
@@ -453,6 +456,7 @@ impl TestController {
                 pass_percent: 0,
                 avg_ping_ms: None,
                 rank: None,
+                kind,
                 dpi_blocked: checks.iter().any(|check| {
                     check.detail.contains("DPI 16–20")
                         || check.http.as_deref().is_some_and(|value| value.starts_with("DPI 16–20"))
@@ -499,12 +503,15 @@ impl TestController {
     }
 }
 
+const DPI_PARALLEL: usize = 10;
+
 async fn probe_targets(
     targets: &[TestTarget],
     cancel: &AtomicBool,
     kind: TestKind,
     dpi_payload: Option<&Path>,
 ) -> Vec<TargetCheck> {
+    let dpi_limit = std::sync::Arc::new(tokio::sync::Semaphore::new(DPI_PARALLEL));
     let mut handles = Vec::new();
     for target in targets {
         if cancel.load(Ordering::SeqCst) {
@@ -512,17 +519,21 @@ async fn probe_targets(
         }
         let target = target.clone();
         let payload = dpi_payload.map(|path| path.to_path_buf());
+        let dpi_limit = dpi_limit.clone();
         handles.push(tokio::spawn(async move {
             let timeout_dur = Duration::from_secs(6);
             if let Some(url) = &target.url {
                 if kind == TestKind::Dpi {
+                    let _permit = dpi_limit.acquire_owned().await.ok();
                     let host = target
                         .ping_host
                         .clone()
                         .unwrap_or_else(|| url.trim_start_matches("https://").to_string());
                     let started = Instant::now();
-                    let (http, tls12, tls13, ok, blocked) = if let Some(path) = payload.as_deref() {
-                        crate::dpi::probe_dpi_target(&host, path)
+                    let (http, tls12, tls13, ok, blocked) = if let Some(path) = payload {
+                        tokio::task::spawn_blocking(move || crate::dpi::probe_dpi_target(&host, &path))
+                            .await
+                            .unwrap_or_else(|_| ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false))
                     } else {
                         ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false)
                     };

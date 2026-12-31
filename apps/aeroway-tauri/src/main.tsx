@@ -5,6 +5,10 @@ import { TrayMenu } from "./TrayMenu";
 import "./styles.css";
 
 const tray = new URLSearchParams(window.location.search).get("window") === "tray";
+if (tray) {
+  document.documentElement.classList.add("tray-root");
+  document.body.classList.add("tray-root");
+}
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

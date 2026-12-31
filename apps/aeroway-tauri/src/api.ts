@@ -42,6 +42,7 @@ export type StrategyTestResult = {
   avg_ping_ms: number | null;
   rank: number | null;
   dpi_blocked?: boolean;
+  kind?: "standard" | "dpi";
   checks: TargetCheck[];
 };
 
@@ -431,6 +432,7 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
             avg_ping_ms: 42,
             rank: 1,
             dpi_blocked: false,
+            kind: dpi ? "dpi" : "standard",
             checks: dpi
               ? [
                   { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 320, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
@@ -455,6 +457,7 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
             avg_ping_ms: 55,
             rank: 2,
             dpi_blocked: dpi,
+            kind: dpi ? "dpi" : "standard",
             checks: dpi
               ? [
                   { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: false, latency_ms: 5000, ping_ms: null, detail: "DPI 16–20", http: "DPI 16–20 · ↑17200 ↓0 · 5.0 с", tls12: "DPI 16–20 · ↑16800 ↓0 · 5.0 с", tls13: "Сбой" },
@@ -479,6 +482,11 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
       if (url) window.open(url, "_blank", "noopener,noreferrer");
       return undefined as T;
     }
+    case "resize_tray_menu":
+    case "hide_tray_menu":
+    case "show_main":
+    case "quit_app":
+      return undefined as T;
     default:
       throw new Error(`unknown command ${cmd}`);
   }
@@ -518,6 +526,7 @@ export const api = {
   showMain: () => invoke<void>("show_main"),
   quitApp: () => invoke<void>("quit_app"),
   hideTrayMenu: () => invoke<void>("hide_tray_menu"),
+  resizeTrayMenu: (width: number, height: number) => invoke<void>("resize_tray_menu", { width, height }),
   testProgress: () => invoke<TestProgress>("test_progress"),
   cancelTest: () => invoke<void>("cancel_test"),
   runTest: (mode: TestMode, strategyIds: string[], kind: TestKind = "standard") =>

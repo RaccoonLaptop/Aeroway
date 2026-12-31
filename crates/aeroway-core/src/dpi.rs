@@ -330,6 +330,15 @@ pub fn ipset_status(lists_dir: &Path) -> &'static str {
     }
 }
 
+/// Возвращает ipset-all.txt, если прошлый DPI-тест оборвался и оставил резервную копию.
+pub fn restore_interrupted_ipset(lists_dir: &Path) {
+    let list = lists_dir.join("ipset-all.txt");
+    let backup = lists_dir.join("ipset-all.test-backup.txt");
+    if backup.exists() {
+        let _ = fs::rename(&backup, &list);
+    }
+}
+
 /// На время DPI-теста переключает ipset-all.txt в режим any и возвращает файл назад.
 pub struct IpsetAnyGuard {
     list: PathBuf,

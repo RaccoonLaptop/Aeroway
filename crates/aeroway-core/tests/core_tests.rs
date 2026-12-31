@@ -221,6 +221,7 @@ fn sort_best_results_first() {
             avg_ping_ms: Some(80),
             rank: None,
             dpi_blocked: false,
+            kind: aeroway_core::test_runner::TestKind::Standard,
             checks: vec![],
         },
         StrategyTestResult {
@@ -234,6 +235,7 @@ fn sort_best_results_first() {
             avg_ping_ms: Some(40),
             rank: None,
             dpi_blocked: false,
+            kind: aeroway_core::test_runner::TestKind::Standard,
             checks: vec![],
         },
         StrategyTestResult {
@@ -247,6 +249,7 @@ fn sort_best_results_first() {
             avg_ping_ms: Some(20),
             rank: None,
             dpi_blocked: false,
+            kind: aeroway_core::test_runner::TestKind::Standard,
             checks: vec![],
         },
     ];
@@ -267,6 +270,7 @@ fn sort_best_results_first() {
         avg_ping_ms: None,
         rank: None,
         dpi_blocked: false,
+        kind: aeroway_core::test_runner::TestKind::Standard,
         checks: vec![],
     }];
     sort_results(&mut zero);
@@ -291,6 +295,7 @@ fn save_and_load_test_results() {
         avg_ping_ms: Some(42),
         rank: None,
         dpi_blocked: false,
+        kind: aeroway_core::test_runner::TestKind::Dpi,
         checks: vec![],
     }];
     sort_results(&mut results);
@@ -298,6 +303,7 @@ fn save_and_load_test_results() {
     let loaded = aeroway_core::test_runner::load_results(&path);
     assert_eq!(loaded[0].pass_percent, 95);
     assert_eq!(loaded[0].rank, Some(1));
+    assert_eq!(loaded[0].kind, aeroway_core::test_runner::TestKind::Dpi);
 }
 
 #[test]

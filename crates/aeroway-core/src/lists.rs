@@ -27,7 +27,7 @@ pub fn list_files(lists_dir: &Path) -> Result<Vec<ListFileInfo>> {
     for entry in fs::read_dir(lists_dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".txt") {
+        if !name.ends_with(".txt") || name.ends_with(".backup") || name.ends_with(".test-backup.txt") {
             continue;
         }
         items.push(ListFileInfo {

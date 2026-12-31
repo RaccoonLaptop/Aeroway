@@ -11,7 +11,7 @@ use aeroway_core::update::UpdateManifest;
 use aeroway_core::youtube_ws::YoutubeWsMode;
 use aeroway_core::admin;
 use std::sync::Arc;
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
@@ -19,6 +19,11 @@ use tokio::sync::Mutex;
 struct AppState {
     engine: Engine,
     runtime: Mutex<()>,
+}
+
+struct TrayUi {
+    icon: TrayIcon,
+    click: std::sync::Mutex<Option<(bool, f64, f64)>>,
 }
 
 fn err_text(err: impl ToString) -> String {
@@ -31,18 +36,34 @@ fn snapshot(state: tauri::State<Arc<AppState>>) -> Result<AppSnapshot, String> {
 }
 
 #[tauri::command]
-fn start_bypass(state: tauri::State<Arc<AppState>>, strategy_id: String) -> Result<BypassStatus, String> {
-    state.engine.start(&strategy_id).map_err(err_text)
+fn start_bypass(
+    app: tauri::AppHandle,
+    state: tauri::State<Arc<AppState>>,
+    strategy_id: String,
+) -> Result<BypassStatus, String> {
+    let status = state.engine.start(&strategy_id).map_err(err_text)?;
+    refresh_tray_icon(&app, &status);
+    Ok(status)
 }
 
 #[tauri::command]
-fn select_strategy(state: tauri::State<Arc<AppState>>, strategy_id: String) -> Result<(), String> {
-    state.engine.select_strategy(&strategy_id).map_err(err_text)
+fn select_strategy(
+    app: tauri::AppHandle,
+    state: tauri::State<Arc<AppState>>,
+    strategy_id: String,
+) -> Result<(), String> {
+    state.engine.select_strategy(&strategy_id).map_err(err_text)?;
+    if let Ok(snap) = state.engine.snapshot() {
+        refresh_tray_icon(&app, &snap.bypass);
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn stop_bypass(state: tauri::State<Arc<AppState>>) -> Result<BypassStatus, String> {
-    state.engine.stop().map_err(err_text)
+fn stop_bypass(app: tauri::AppHandle, state: tauri::State<Arc<AppState>>) -> Result<BypassStatus, String> {
+    let status = state.engine.stop().map_err(err_text)?;
+    refresh_tray_icon(&app, &status);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -84,8 +105,11 @@ fn write_list(state: tauri::State<Arc<AppState>>, name: String, contents: String
 }
 
 #[tauri::command]
-fn diagnostics(state: tauri::State<Arc<AppState>>) -> DiagnosticReport {
-    state.engine.diagnostics()
+async fn diagnostics(state: tauri::State<'_, Arc<AppState>>) -> Result<DiagnosticReport, String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || engine.diagnostics())
+        .await
+        .map_err(err_text)
 }
 
 #[tauri::command]
@@ -123,8 +147,11 @@ fn set_active_fake(
 }
 
 #[tauri::command]
-fn clear_discord_cache(state: tauri::State<Arc<AppState>>) -> DiscordCacheReport {
-    state.engine.clear_discord_cache()
+async fn clear_discord_cache(state: tauri::State<'_, Arc<AppState>>) -> Result<DiscordCacheReport, String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || engine.clear_discord_cache())
+        .await
+        .map_err(err_text)
 }
 
 #[tauri::command]
@@ -187,6 +214,23 @@ fn quit_app(app: tauri::AppHandle, state: tauri::State<Arc<AppState>>) {
 fn hide_tray_menu(app: tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("tray-menu") {
         let _ = window.hide();
+    }
+}
+
+#[tauri::command]
+fn resize_tray_menu(app: tauri::AppHandle, width: f64, height: f64) {
+    let Some(window) = app.get_webview_window("tray-menu") else {
+        return;
+    };
+    let width = width.clamp(240.0, 360.0);
+    let height = height.clamp(160.0, 420.0);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    if let Some(tray) = app.try_state::<TrayUi>() {
+        if let Ok(guard) = tray.click.lock() {
+            if let Some((physical, x, y)) = *guard {
+                place_tray_menu(&app, &window, physical, x, y);
+            }
+        }
     }
 }
 
@@ -268,7 +312,7 @@ fn show_main_window(app: &AppHandle) {
 }
 
 const TRAY_MENU_WIDTH: f64 = 280.0;
-const TRAY_MENU_HEIGHT: f64 = 280.0;
+const TRAY_MENU_HEIGHT: f64 = 248.0;
 
 fn started_in_tray() -> bool {
     std::env::args().any(|arg| arg == "--tray")
@@ -285,8 +329,13 @@ fn place_tray_menu(app: &AppHandle, window: &tauri::WebviewWindow, physical: boo
     let scale = window.scale_factor().unwrap_or(1.0);
     let click_x = if physical { x } else { x * scale };
     let click_y = if physical { y } else { y * scale };
-    let menu_w = (TRAY_MENU_WIDTH * scale).round() as i32;
-    let menu_h = (TRAY_MENU_HEIGHT * scale).round() as i32;
+    let outer = window.outer_size().ok();
+    let menu_w = outer
+        .map(|size| size.width as i32)
+        .unwrap_or_else(|| (TRAY_MENU_WIDTH * scale).round() as i32);
+    let menu_h = outer
+        .map(|size| size.height as i32)
+        .unwrap_or_else(|| (TRAY_MENU_HEIGHT * scale).round() as i32);
     let mut left = click_x.round() as i32;
     let mut top = click_y.round() as i32 - menu_h;
     let monitor = app
@@ -311,12 +360,18 @@ fn place_tray_menu(app: &AppHandle, window: &tauri::WebviewWindow, physical: boo
 }
 
 fn show_tray_menu(app: &AppHandle, physical: bool, x: f64, y: f64) {
+    if let Some(tray) = app.try_state::<TrayUi>() {
+        if let Ok(mut click) = tray.click.lock() {
+            *click = Some((physical, x, y));
+        }
+    }
     let window = if let Some(window) = app.get_webview_window("tray-menu") {
         window
     } else {
         match WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("index.html?window=tray".into()))
             .title("Aeroway")
             .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
+            .background_color(tauri::window::Color(13, 34, 64, 255))
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -332,6 +387,55 @@ fn show_tray_menu(app: &AppHandle, physical: bool, x: f64, y: f64) {
     place_tray_menu(app, &window, physical, x, y);
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+fn refresh_tray_icon(app: &AppHandle, status: &BypassStatus) {
+    let Some(tray) = app.try_state::<TrayUi>() else {
+        return;
+    };
+    let tooltip = if status.running {
+        format!(
+            "Aeroway — работает{}",
+            status
+                .strategy_name
+                .as_deref()
+                .map(|name| format!(" · {name}"))
+                .unwrap_or_default()
+        )
+    } else {
+        "Aeroway — остановлено".into()
+    };
+    let _ = tray.icon.set_tooltip(Some(tooltip));
+    if let Some(icon) = tray_status_icon(app, status.running) {
+        let _ = tray.icon.set_icon(Some(icon));
+    }
+}
+
+fn tray_status_icon(app: &AppHandle, running: bool) -> Option<tauri::image::Image<'static>> {
+    let base = app.default_window_icon()?;
+    let mut rgba = base.rgba().to_vec();
+    let width = base.width() as usize;
+    let height = base.height() as usize;
+    if width < 8 || height < 8 {
+        return Some(base.clone().to_owned());
+    }
+    let color = if running { [80, 200, 96, 255] } else { [148, 163, 184, 255] };
+    let radius = (width.min(height) / 6).max(2);
+    let cx = width - radius - 1;
+    let cy = height - radius - 1;
+    for y in 0..height {
+        for x in 0..width {
+            let dx = x as i32 - cx as i32;
+            let dy = y as i32 - cy as i32;
+            if dx * dx + dy * dy <= (radius as i32) * (radius as i32) {
+                let idx = (y * width + x) * 4;
+                if idx + 3 < rgba.len() {
+                    rgba[idx..idx + 4].copy_from_slice(&color);
+                }
+            }
+        }
+    }
+    Some(tauri::image::Image::new_owned(rgba, base.width(), base.height()))
 }
 
 fn destroy_main_window(app: &AppHandle) {
@@ -384,6 +488,7 @@ pub fn run() {
             show_main,
             quit_app,
             hide_tray_menu,
+            resize_tray_menu,
             test_progress,
             cancel_test,
             run_test,
@@ -413,7 +518,14 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
-            let _tray = tray.build(app)?;
+            let tray = tray.build(app)?;
+            app.manage(TrayUi {
+                icon: tray,
+                click: std::sync::Mutex::new(None),
+            });
+            if let Ok(snap) = app.state::<Arc<AppState>>().engine.snapshot() {
+                refresh_tray_icon(app.handle(), &snap.bypass);
+            }
 
             if !started_in_tray() {
                 show_main_window(app.handle());

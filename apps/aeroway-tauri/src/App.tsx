@@ -89,6 +89,14 @@ function resultFor(results: StrategyTestResult[], id: string) {
   return results.find((row) => row.strategy_id === id);
 }
 
+function ruCount(n: number, one: string, few: string, many: string) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${n} ${one}`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
 function formatUptime(secs: number | null | undefined) {
   const total = Math.max(0, secs ?? 0);
   const h = Math.floor(total / 3600);
@@ -231,9 +239,13 @@ export default function App() {
                 onToggle={toggleConnect}
                 onChange={() => setPage("strategies")}
                 onAutostart={async (enabled) => {
-                  await api.setAutostart(enabled);
-                  toast(enabled ? "Автозапуск включён" : "Автозапуск выключен");
-                  await refresh();
+                  try {
+                    await api.setAutostart(enabled);
+                    toast(enabled ? "Автозапуск включён" : "Автозапуск выключен");
+                    await refresh();
+                  } catch (err) {
+                    toast(String(err));
+                  }
                 }}
               />
             )}
@@ -284,9 +296,7 @@ function HomePage(props: {
 }) {
   const running = props.snap.bypass.running;
   const result = props.selected ? resultFor(props.snap.test.results, props.selected.id) : undefined;
-  const summary = result
-    ? `${badgeText(props.selected!, result)}${result.avg_ping_ms != null ? ` · ${result.avg_ping_ms} мс` : ""}`
-    : "Не тестировалась";
+  const summary = result ? badgeText(props.selected!, result) ?? "Не тестировалась" : "Не тестировалась";
   return (
     <section className="home-layout airy">
       <HomeBackdrop snap={props.snap} active />
@@ -726,10 +736,16 @@ function TestPage(props: {
       props.toast("Выберите хотя бы одну стратегию");
       return;
     }
-    props.toast("Тест запущен");
-    await api.runTest(mode, mode === "custom" ? picked : [], kind);
-    await props.onRefresh();
+    try {
+      props.toast("Тест запущен");
+      await api.runTest(mode, mode === "custom" ? picked : [], kind);
+      await props.onRefresh();
+    } catch (err) {
+      props.toast(String(err));
+    }
   };
+  const resultKind = props.progress.results[0]?.kind ?? kind;
+  const showingDpi = resultKind === "dpi";
 
   return (
     <section className="fill-page">
@@ -813,6 +829,9 @@ function TestPage(props: {
         </div>
       )}
       <div className="card test-main full">
+        {props.progress.results.length > 0 && resultKind !== kind && (
+          <p className="muted">Показаны прошлые результаты режима {showingDpi ? "DPI 16–20 КБ" : "Стандартный"}. Запустите тест, чтобы проверить выбранный режим.</p>
+        )}
         {props.progress.results.length === 0 ? (
           <div className="empty-test">
             <Activity size={28} />
@@ -837,9 +856,9 @@ function TestPage(props: {
               <tr>
                 <th>Место</th>
                 <th>Стратегия</th>
-                <th>Проход по доменам</th>
-                <th>Сервисы</th>
-                <th>Пинг</th>
+                <th>{showingDpi ? "Пройдено проверок" : "Проход по доменам"}</th>
+                <th>{showingDpi ? "Провайдеры" : "Сервисы"}</th>
+                <th>{showingDpi ? "Вердикт" : "Пинг"}</th>
                 <th></th>
               </tr>
             </thead>
@@ -850,7 +869,7 @@ function TestPage(props: {
                   <td>{row.rank && row.rank <= 3 && row.pass_percent > 0 ? <span className="pill top">Топ {row.rank}</span> : "—"}</td>
                   <td>
                     <div>{row.strategy_name}</div>
-                    {kind === "dpi" && (
+                    {showingDpi && (
                       <div className={row.dpi_blocked ? "warn-text" : "ok-text"}>
                         {row.dpi_blocked
                           ? "Обнаружена вероятная DPI-блокировка 16–20 КБ"
@@ -861,24 +880,45 @@ function TestPage(props: {
                   <td>
                     <div className="pass-cell">
                       <div className="score-bar wide">
-                        <span style={{ width: `${Math.max(6, row.pass_percent)}%` }} />
+                        <span style={{ width: `${row.pass_percent}%` }} />
                       </div>
                       <strong>{row.pass_percent}%</strong>
                     </div>
                   </td>
                   <td>
-                    <div className="svc-dots">
-                      {CHECK_SERVICES.map((group) => {
-                        const ok = serviceState(row.checks, group);
-                        return (
-                          <span key={group} className={`svc ${ok == null ? "" : ok ? "ok" : "fail"}`} title={group}>
-                            {group}
-                          </span>
-                        );
-                      })}
-                    </div>
+                    {showingDpi ? (
+                      <div className="svc-dots">
+                        {[...new Set(row.checks.map((check) => check.group))].map((group) => {
+                          const ok = serviceState(row.checks, group);
+                          return (
+                            <span key={group} className={`svc ${ok == null ? "" : ok ? "ok" : "fail"}`} title={group}>
+                              {group}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="svc-dots">
+                        {CHECK_SERVICES.map((group) => {
+                          const ok = serviceState(row.checks, group);
+                          return (
+                            <span key={group} className={`svc ${ok == null ? "" : ok ? "ok" : "fail"}`} title={group}>
+                              {group}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </td>
-                  <td>{row.avg_ping_ms != null ? `${row.avg_ping_ms} мс` : "—"}</td>
+                  <td>
+                    {showingDpi
+                      ? row.dpi_blocked
+                        ? "DPI 16–20"
+                        : "OK"
+                      : row.avg_ping_ms != null
+                        ? `${row.avg_ping_ms} мс`
+                        : "—"}
+                  </td>
                   <td>
                     <button
                       className="btn"
@@ -903,7 +943,7 @@ function TestPage(props: {
                             <th>HTTP</th>
                             <th>TLS 1.2</th>
                             <th>TLS 1.3</th>
-                            {kind !== "dpi" && <th>Ping</th>}
+                            {!showingDpi && <th>Ping</th>}
                           </tr>
                         </thead>
                         <tbody>
@@ -913,7 +953,7 @@ function TestPage(props: {
                               <td className={statusClass(check.http)}>{check.http ?? "—"}</td>
                               <td className={statusClass(check.tls12)}>{check.tls12 ?? "—"}</td>
                               <td className={statusClass(check.tls13)}>{check.tls13 ?? "—"}</td>
-                              {kind !== "dpi" && <td>{check.ping_ms != null ? `${check.ping_ms} мс` : "—"}</td>}
+                              {!showingDpi && <td>{check.ping_ms != null ? `${check.ping_ms} мс` : "—"}</td>}
                             </tr>
                           ))}
                         </tbody>
@@ -972,9 +1012,13 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
           <button
             className="btn"
             onClick={async () => {
-              await api.writeList(name, text);
-              setSaved(text);
-              props.toast("Список сохранён");
+              try {
+                await api.writeList(name, text);
+                setSaved(text);
+                props.toast("Список сохранён");
+              } catch (err) {
+                props.toast(String(err));
+              }
             }}
           >
             Сохранить
@@ -986,6 +1030,12 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
       </div>
     </section>
   );
+}
+
+function fakeOptions(current: string | undefined, files: string[] | undefined) {
+  const options = [...(files ?? [])];
+  if (current && !options.includes(current)) options.unshift(current);
+  return options;
 }
 
 function validPortRange(value: string) {
@@ -1009,6 +1059,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
   const [hostsStatus, setHostsStatus] = useState("Проверка ещё не запускалась.");
   const [ipsetStatus, setIpsetStatus] = useState("");
   const [cacheReport, setCacheReport] = useState("");
+  const [confirmCache, setConfirmCache] = useState(false);
   useEffect(() => {
     api.diagnostics().then(setReport).catch(() => undefined);
   }, []);
@@ -1090,9 +1141,13 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
                 key={mode.id}
                 className={`chip-btn ${props.snap.game_filter.mode === mode.id ? "on" : ""}`}
                 onClick={async () => {
-                  await api.setGameFilter({ ...props.snap.game_filter, mode: mode.id });
-                  props.toast("Режим Game Filter сохранён");
-                  await props.onRefresh();
+                  try {
+                    await api.setGameFilter({ ...props.snap.game_filter, mode: mode.id });
+                    props.toast("Режим Game Filter сохранён");
+                    await props.onRefresh();
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
                 }}
               >
                 {mode.label}
@@ -1131,11 +1186,15 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             <button
               className="btn secondary"
               onClick={async () => {
-                setTcpRange("1024-65535");
-                setUdpRange("1024-65535");
-                await api.setGameFilter({ ...props.snap.game_filter, tcp_range: "1024-65535", udp_range: "1024-65535" });
-                props.toast("Порты Game Filter сброшены");
-                await props.onRefresh();
+                try {
+                  setTcpRange("1024-65535");
+                  setUdpRange("1024-65535");
+                  await api.setGameFilter({ ...props.snap.game_filter, tcp_range: "1024-65535", udp_range: "1024-65535" });
+                  props.toast("Порты Game Filter сброшены");
+                  await props.onRefresh();
+                } catch (err) {
+                  props.toast(String(err));
+                }
               }}
             >
               Сбросить
@@ -1267,23 +1326,24 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
         {(props.snap.active_fakes?.files.length ?? 0) > 0 && (
           <article className="card fakes-card">
             <h3>Активные фейки</h3>
-            <p className="muted">Текущий файл определяется по SHA-256 и заменяется одним выбором.</p>
+            <p className="muted">Текущий файл определяется по SHA-256. Смена применяется при следующем запуске обхода.</p>
             <div className="port-grid">
               <label>
                 Discord UDP
                 <select
                   value={props.snap.active_fakes?.discord ?? ""}
                   onChange={async (e) => {
+                    if (e.target.value === "свой файл" || e.target.value === "не найден") return;
                     try {
                       await api.setActiveFake("discord", e.target.value);
-                      props.toast("Фейк Discord UDP заменён");
+                      props.toast("Фейк Discord UDP заменён. Применится при следующем запуске обхода.");
                       await props.onRefresh();
                     } catch (err) {
                       props.toast(String(err));
                     }
                   }}
                 >
-                  {(props.snap.active_fakes?.files ?? []).map((name) => (
+                  {fakeOptions(props.snap.active_fakes?.discord, props.snap.active_fakes?.files).map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
                 </select>
@@ -1293,16 +1353,17 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
                 <select
                   value={props.snap.active_fakes?.game ?? ""}
                   onChange={async (e) => {
+                    if (e.target.value === "свой файл" || e.target.value === "не найден") return;
                     try {
                       await api.setActiveFake("game", e.target.value);
-                      props.toast("Фейк GameFilter UDP заменён");
+                      props.toast("Фейк GameFilter UDP заменён. Применится при следующем запуске обхода.");
                       await props.onRefresh();
                     } catch (err) {
                       props.toast(String(err));
                     }
                   }}
                 >
-                  {(props.snap.active_fakes?.files ?? []).map((name) => (
+                  {fakeOptions(props.snap.active_fakes?.game, props.snap.active_fakes?.files).map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
                 </select>
@@ -1320,8 +1381,8 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
               <div className="diag-summary">
                 <span>{checks.length} проверок</span>
                 <span className="ok">{okCount} ОК</span>
-                <span className="warn">{warnCount} предупреждение</span>
-                <span className="error">{errorCount} ошибок</span>
+                <span className="warn">{ruCount(warnCount, "предупреждение", "предупреждения", "предупреждений")}</span>
+                <span className="error">{ruCount(errorCount, "ошибка", "ошибки", "ошибок")}</span>
               </div>
             )}
           </div>
@@ -1329,8 +1390,12 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             <button
               className="btn secondary"
               onClick={async () => {
-                setReport(await api.diagnostics());
-                props.toast("Диагностика завершена");
+                try {
+                  setReport(await api.diagnostics());
+                  props.toast("Диагностика завершена");
+                } catch (err) {
+                  props.toast(String(err));
+                }
               }}
             >
               Запустить диагностику
@@ -1351,19 +1416,37 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             </button>
             <button
               className="btn secondary"
-              onClick={async () => {
-                try {
-                  const result = await api.clearDiscordCache();
-                  setCacheReport(result.text);
-                  props.toast(result.found ? "Кэш Discord очищен" : "Discord не найден");
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
+              onClick={() => setConfirmCache(true)}
             >
               Очистить кэш Discord
             </button>
           </div>
+          {confirmCache && (
+            <div className="confirm-box">
+              <p>Discord будет закрыт, затем очистятся Cache, Code Cache и GPUCache.</p>
+              <div className="mode-row">
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    try {
+                      const result = await api.clearDiscordCache();
+                      setCacheReport(result.text);
+                      props.toast(result.found ? "Кэш Discord очищен" : "Discord не найден");
+                    } catch (err) {
+                      props.toast(String(err));
+                    } finally {
+                      setConfirmCache(false);
+                    }
+                  }}
+                >
+                  Очистить
+                </button>
+                <button className="btn secondary" onClick={() => setConfirmCache(false)}>
+                  Отмена
+                </button>
+              </div>
+            </div>
+          )}
           {cacheReport && <pre className="cache-report">{cacheReport}</pre>}
           {checks.length > 0 ? (
             <div className="diag-checks">
@@ -1404,8 +1487,12 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
             <button
               className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
               onClick={async () => {
-                await api.setAutostart(!props.snap.settings.autostart);
-                await props.onRefresh();
+                try {
+                  await api.setAutostart(!props.snap.settings.autostart);
+                  await props.onRefresh();
+                } catch (err) {
+                  props.toast(String(err));
+                }
               }}
             >
               <i />
@@ -1427,10 +1514,14 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
           <button
             className="btn"
             onClick={async () => {
-              const update = await api.checkUpdate();
-              const text = update ? `Доступна версия ${update.version}` : "Установлена актуальная версия";
-              setUpdateText(text);
-              props.toast(text);
+              try {
+                const update = await api.checkUpdate();
+                const text = update ? `Доступна версия ${update.version}` : "Установлена актуальная версия";
+                setUpdateText(text);
+                props.toast(text);
+              } catch (err) {
+                props.toast(String(err));
+              }
             }}
           >
             Проверить обновления

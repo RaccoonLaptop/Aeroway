@@ -590,6 +590,10 @@ textarea, input, select {
 .strategy-editor label { display: flex; flex-direction: column; gap: 6px; color: #c9b896; font-size: 13px; }
 .strategy-args { min-height: 220px; }
 .syntax-wrap { position: relative; min-height: 220px; }
+.syntax-input::selection, .strategy-editor textarea::selection, .mono::selection {
+  background: rgba(244, 198, 79, 0.28);
+  color: #f8fafc;
+}
 .syntax-highlight, .syntax-input {
   margin: 0;
   width: 100%;
@@ -632,27 +636,57 @@ textarea, input, select {
 .ok-text { color: #8fd460; font-weight: 700; }
 .warn-text { color: #f5c451; font-weight: 700; }
 .fail-text { color: #f07088; font-weight: 700; }
+html.tray-root, body.tray-root, body.tray-root #root {
+  height: auto;
+  background: #0d2240;
+}
 .tray-menu {
-  height: 100%;
+  height: auto;
   background: #0d2240;
   border: 1px solid #2a4d73;
-  padding: 12px;
+  padding: 8px 6px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
-.tray-status { display: flex; align-items: center; gap: 8px; }
-.tray-strategy { margin: 0 0 4px 18px; color: #94a3b8; font-size: 12px; }
+.tray-status { display: flex; align-items: center; gap: 10px; padding: 8px 12px 2px; font-size: 14px; }
+.tray-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 10px 6px;
+  color: #94a3b8;
+  font-size: 11px;
+}
+.tray-label select {
+  width: 100%;
+  background: #0a1c34;
+  border: 1px solid #2a4d73;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.tray-sep { height: 1px; background: #2a4d73; margin: 4px 10px; }
 .tray-btn {
   border: 0;
   background: transparent;
   color: #f8fafc;
   text-align: left;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: 8px;
+  font-size: 14px;
 }
 .tray-btn:hover { background: #12355b; }
 .tray-btn.danger { color: #f07088; }
+.tray-error { margin: 4px 12px 6px; color: #f07088; font-size: 12px; }
+.confirm-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #2a4d73;
+  border-radius: 12px;
+  background: #0a1c34;
+}
+.confirm-box p { margin: 0 0 8px; }
 .placeholder-hint { margin: 0; font-size: 12px; }
 .editor-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .toast-wrap { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 20; }

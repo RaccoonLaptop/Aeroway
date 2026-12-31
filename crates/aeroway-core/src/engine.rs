@@ -65,6 +65,7 @@ impl Engine {
 
     pub fn load_from(paths: AerowayPaths) -> Result<Self> {
         paths.ensure_layout()?;
+        crate::dpi::restore_interrupted_ipset(&paths.lists_dir);
         let catalog = StrategyCatalog::load_merged(&paths.strategies_json, &paths.user_strategies_json)?;
         let mut settings = AppSettings::load(&paths.settings_json);
         settings.youtube_ws = youtube_ws::read_mode(&paths.utils_dir);

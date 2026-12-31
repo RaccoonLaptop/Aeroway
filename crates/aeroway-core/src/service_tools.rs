@@ -149,10 +149,98 @@ pub fn hosts_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostsEncoding {
+    Utf8,
+    Utf8Bom,
+    Cp1251,
+}
+
+#[derive(Debug, Clone)]
+pub struct HostsFile {
+    pub text: String,
+    pub encoding: HostsEncoding,
+    pub newline: &'static str,
+    pub raw: Vec<u8>,
+}
+
+/// Читает hosts как байты: UTF-8 или Windows-1251. UTF-16 и неизвестная кодировка дают ошибку.
+pub fn read_hosts_file(path: &Path) -> Result<HostsFile> {
+    let raw = fs::read(path).map_err(|err| AerowayError::msg(format!("не удалось прочитать hosts: {err}")))?;
+    decode_hosts_bytes(&raw)
+}
+
+pub fn decode_hosts_bytes(raw: &[u8]) -> Result<HostsFile> {
+    if raw.starts_with(&[0xFF, 0xFE]) || raw.starts_with(&[0xFE, 0xFF]) {
+        return Err(AerowayError::msg(
+            "hosts сохранён в UTF-16. Aeroway не перезаписывает файл, чтобы не стереть ваши записи.",
+        ));
+    }
+    let (encoding, body) = if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        (HostsEncoding::Utf8Bom, &raw[3..])
+    } else {
+        (HostsEncoding::Utf8, raw)
+    };
+    let text = if let Ok(text) = std::str::from_utf8(body) {
+        text.to_string()
+    } else if encoding == HostsEncoding::Utf8 {
+        let (decoded, _, had_errors) = encoding_rs::WINDOWS_1251.decode(body);
+        if had_errors {
+            return Err(AerowayError::msg(
+                "hosts записан в неизвестной кодировке. Файл не изменён.",
+            ));
+        }
+        return Ok(HostsFile {
+            newline: detect_newline(&decoded),
+            text: decoded.into_owned(),
+            encoding: HostsEncoding::Cp1251,
+            raw: raw.to_vec(),
+        });
+    } else {
+        return Err(AerowayError::msg(
+            "hosts записан в неизвестной кодировке. Файл не изменён.",
+        ));
+    };
+    Ok(HostsFile {
+        newline: detect_newline(&text),
+        text,
+        encoding,
+        raw: raw.to_vec(),
+    })
+}
+
+pub fn encode_hosts_text(text: &str, encoding: HostsEncoding) -> Result<Vec<u8>> {
+    match encoding {
+        HostsEncoding::Utf8 => Ok(text.as_bytes().to_vec()),
+        HostsEncoding::Utf8Bom => {
+            let mut out = vec![0xEF, 0xBB, 0xBF];
+            out.extend_from_slice(text.as_bytes());
+            Ok(out)
+        }
+        HostsEncoding::Cp1251 => {
+            let (encoded, _, had_errors) = encoding_rs::WINDOWS_1251.encode(text);
+            if had_errors {
+                return Err(AerowayError::msg(
+                    "не удалось сохранить hosts в Windows-1251 без потери символов",
+                ));
+            }
+            Ok(encoded.into_owned())
+        }
+    }
+}
+
+fn detect_newline(text: &str) -> &'static str {
+    if text.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
 /// Сверяет системный hosts с эталоном Flowseal по первой и последней строке.
 pub async fn check_hosts() -> Result<HostsCheck> {
     let reference = download_text(HOSTS_URL).await?;
-    let current = fs::read_to_string(hosts_path()).unwrap_or_default();
+    let current = read_hosts_file(&hosts_path())?.text;
     let ok = hosts_contains_reference(&current, &reference);
     Ok(HostsCheck {
         current: ok,
@@ -168,8 +256,8 @@ pub async fn check_hosts() -> Result<HostsCheck> {
 pub async fn update_hosts() -> Result<HostsUpdateResult> {
     let reference = download_text(HOSTS_URL).await?;
     let path = hosts_path();
-    let current = fs::read_to_string(&path).unwrap_or_default();
-    if hosts_contains_reference(&current, &reference) {
+    let current = read_hosts_file(&path)?;
+    if hosts_contains_reference(&current.text, &reference) {
         return Ok(HostsUpdateResult {
             updated: false,
             opened_manual: false,
@@ -177,8 +265,9 @@ pub async fn update_hosts() -> Result<HostsUpdateResult> {
         });
     }
     let backup = path.with_file_name("hosts.aeroway.bak");
-    let merged = merge_hosts(&current, &reference);
-    match fs::write(&backup, &current).and_then(|_| fs::write(&path, merged)) {
+    let merged = merge_hosts_with_newline(&current.text, &reference, current.newline);
+    let encoded = encode_hosts_text(&merged, current.encoding)?;
+    match fs::write(&backup, &current.raw).and_then(|_| fs::write(&path, encoded)) {
         Ok(()) => Ok(HostsUpdateResult {
             updated: true,
             opened_manual: false,
@@ -221,6 +310,11 @@ const HOSTS_END: &str = "# END Aeroway Flowseal hosts";
 
 /// Вставляет или заменяет блок Flowseal, не затирая остальные записи.
 pub fn merge_hosts(current: &str, reference: &str) -> String {
+    merge_hosts_with_newline(current, reference, "\n")
+}
+
+/// То же слияние, но сохраняет исходные переводы строк Windows или Unix.
+pub fn merge_hosts_with_newline(current: &str, reference: &str, newline: &str) -> String {
     let mut out = Vec::new();
     let mut skipping = false;
     for line in current.lines() {
@@ -243,9 +337,9 @@ pub fn merge_hosts(current: &str, reference: &str) -> String {
     out.push(HOSTS_BEGIN.into());
     out.extend(reference.lines().map(|line| line.to_string()));
     out.push(HOSTS_END.into());
-    let mut text = out.join("\n");
-    if !text.ends_with('\n') {
-        text.push('\n');
+    let mut text = out.join(newline);
+    if !text.ends_with(newline) {
+        text.push_str(newline);
     }
     text
 }
@@ -423,7 +517,7 @@ fn open_path(path: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::{merge_hosts, replace_active_fake, set_ipset_mode};
+    use super::{decode_hosts_bytes, merge_hosts, merge_hosts_with_newline, replace_active_fake, set_ipset_mode, HostsEncoding};
     use std::fs;
 
     #[test]
@@ -453,6 +547,19 @@ mod tests {
         assert!(updated.contains("8.8.8.8 youtube.com"));
         assert!(!updated.contains("9.9.9.9 discord.com"));
         assert!(updated.contains("# BEGIN Aeroway Flowseal hosts"));
+        let crlf = merge_hosts_with_newline("127.0.0.1 localhost\r\n", "9.9.9.9 discord.com\n", "\r\n");
+        assert!(crlf.contains("\r\n"));
+        assert!(!crlf.contains("localhost\n9"));
+    }
+
+    #[test]
+    fn hosts_cp1251_keeps_user_comments() {
+        let (encoded, _, _) = encoding_rs::WINDOWS_1251.encode("127.0.0.1 localhost\r\n# комментарий\r\n");
+        let decoded = decode_hosts_bytes(&encoded).unwrap();
+        assert_eq!(decoded.encoding, HostsEncoding::Cp1251);
+        assert!(decoded.text.contains("комментарий"));
+        assert_eq!(decoded.newline, "\r\n");
+        assert_eq!(decoded.raw, encoded.as_ref());
     }
 
     #[test]

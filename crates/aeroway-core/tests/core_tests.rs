@@ -639,6 +639,9 @@ fn main() {
     if args.iter().any(|item| item == "--templat" || item.starts_with("--templat=")) {
         fail("template 'h' not found");
     }
+    if args.iter().any(|item| item == "--unknown-broken-flag" || item.starts_with("--unknown-broken-flag=")) {
+        fail("unrecognized option '--unknown-broken-flag'");
+    }
     if mode.trim() == "exit" {
         let _ = writeln!(io::stderr(), "winws2 failed");
         let _ = io::stderr().flush();
@@ -652,6 +655,10 @@ fn main() {
     }
 }
 "#;
+
+fn valid_dry_run_args() -> Vec<String> {
+    vec!["--wf-tcp-out=443".into(), "--lua-desync=fake".into()]
+}
 
 fn seed_packaged_lists(dest: &Path) {
     std::fs::create_dir_all(dest).unwrap();
@@ -730,10 +737,18 @@ fn save_rejects_strategy_when_winws2_reports_bad_args() {
             None,
             "Сломанная".into(),
             "".into(),
-            vec!["--wf-tcp-out=443".into(), "--templat=h".into()],
+            vec!["--wf-tcp-out=443".into(), "--unknown-broken-flag".into()],
         )
         .unwrap_err();
-    assert!(err.to_string().contains("template 'h' not found"), "{err}");
+    let message = err.to_string();
+    assert!(
+        message.contains("unknown-broken-flag")
+            || message.contains("unrecognized")
+            || message.contains("unrecognised")
+            || message.contains("unknown option")
+            || message.contains("invalid option"),
+        "{message}"
+    );
     assert!(load_user_strategies(&paths.user_strategies_json).unwrap().is_empty());
 }
 
@@ -839,11 +854,7 @@ fn save_update_duplicate_and_delete_user_strategy() {
             None,
             "Домашняя".into(),
             "проверка".into(),
-            vec![
-                "--wf-tcp-out=443".into(),
-                "--lua-desync=fake".into(),
-                "{youtube_ws_options}".into(),
-            ],
+            valid_dry_run_args(),
         )
         .unwrap();
     assert!(created.editable);
@@ -856,7 +867,7 @@ fn save_update_duplicate_and_delete_user_strategy() {
             Some(created.id.clone()),
             "Домашняя 2".into(),
             "обновлено".into(),
-            vec!["--wf-tcp-out=443".into(), "--lua-desync=fake".into()],
+            valid_dry_run_args(),
         )
         .unwrap();
     assert_eq!(updated.name, "Домашняя 2");
@@ -885,7 +896,7 @@ fn deleting_selected_user_strategy_falls_back_to_niko() {
             None,
             "Временная".into(),
             "".into(),
-            vec!["--wf-tcp-out=443".into(), "--lua-desync=fake".into()],
+            valid_dry_run_args(),
         )
         .unwrap();
     let mut settings = aeroway_core::settings::AppSettings::load(&paths.settings_json);

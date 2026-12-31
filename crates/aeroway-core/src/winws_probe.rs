@@ -83,10 +83,16 @@ fn run_for(exe: &Path, args: &[String], duration: Duration) -> Result<ProbeOutpu
 
 fn spawn(exe: &Path, args: &[String], dry_run: bool) -> Result<RunningProbe, String> {
     let mut command = hidden_command_capture(exe);
-    command.args(args);
     if dry_run {
+        // `--dry-run` ставим первым: иначе неизвестная опция разбирается
+        // до этого флага и winws2 уходит в справку вместо кода 1.
+        // `--wf-dup-check=0` нужен потому, что dry-run всё равно берёт
+        // глобальный mutex фильтра. Параллельная проверка с тем же
+        // `--wf-tcp-out` иначе завершается кодом 1.
         command.arg("--dry-run");
+        command.arg("--wf-dup-check=0");
     }
+    command.args(args);
     let mut child = command
         .spawn()
         .map_err(|err| format!("не удалось запустить winws2 для проверки: {err}"))?;
@@ -141,7 +147,7 @@ fn interpret(output: &ProbeOutput) -> Result<(), String> {
     if windivert_permission_only(&text) {
         return Ok(());
     }
-    if let Some(line) = first_problem_line(&text) {
+    if let Some(line) = first_problem_line(&output.stderr).or_else(|| first_problem_line(&output.stdout)) {
         return Err(format!("Ошибка winws2: {line}"));
     }
     if !output.success {
@@ -149,14 +155,16 @@ fn interpret(output: &ProbeOutput) -> Result<(), String> {
             .code
             .map(|value| value.to_string())
             .unwrap_or_else(|| "неизвестен".into());
-        let line = last_meaningful_line(&text).unwrap_or_else(|| format!("код выхода {code}"));
+        let line = last_meaningful_line(&output.stderr)
+            .or_else(|| last_meaningful_line(&output.stdout))
+            .unwrap_or_else(|| format!("код выхода {code}"));
         return Err(format!("Ошибка winws2: {line}"));
     }
     Ok(())
 }
 
 fn combined(output: &ProbeOutput) -> String {
-    format!("{}\n{}", output.stdout, output.stderr)
+    format!("{}\n{}", output.stderr, output.stdout)
 }
 
 fn windivert_permission_only(text: &str) -> bool {
@@ -182,15 +190,20 @@ fn is_error_line(line: &str) -> bool {
     }
     let lower = line.to_ascii_lowercase();
     lower.contains("not found")
+        || lower.contains("not accessible")
+        || lower.contains("does not exist")
         || lower.contains("invalid")
         || lower.contains("unknown")
         || lower.contains("unrecognized")
+        || lower.contains("unrecognised")
         || lower.contains("missing")
         || lower.contains("syntax")
         || lower.contains("cannot")
         || lower.contains("unable")
         || lower.contains("bad ")
         || lower.contains("duplicate")
+        || lower.contains("already running")
+        || lower.contains("must specify")
         || lower.contains("expected")
         || lower.contains("failed")
         || (lower.contains("error") && !lower.contains("windivert"))
@@ -199,6 +212,9 @@ fn is_error_line(line: &str) -> bool {
 fn is_info_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     lower.contains("user defined desync template")
+        || lower.contains("user defined desync profile")
+        || lower.contains("lua_compat_ver")
+        || lower.contains("command line parameters verified")
 }
 
 fn last_meaningful_line(text: &str) -> Option<String> {
@@ -235,5 +251,19 @@ mod tests {
             "we have 1 user defined desync template(s)\ntemplate 'h' not found\n",
         ));
         assert_eq!(report.unwrap_err(), "Ошибка winws2: template 'h' not found");
+    }
+
+    #[test]
+    fn stdout_error_is_reported_when_stderr_is_empty() {
+        let report = interpret(&ProbeOutput {
+            success: false,
+            code: Some(1),
+            stdout: "github version 1 (abc) lua_compat_ver 1\nunrecognized option '--unknown-broken-flag'\n".into(),
+            stderr: String::new(),
+        });
+        assert_eq!(
+            report.unwrap_err(),
+            "Ошибка winws2: unrecognized option '--unknown-broken-flag'"
+        );
     }
 }

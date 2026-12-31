@@ -531,12 +531,24 @@ impl Engine {
         if let Err(err) = crate::winws_probe::probe_strategy_args(&winws_exe(&paths), &expanded) {
             report.ok = false;
             report.errors.push(err.clone());
+            let (line, index, token) = crate::winws_syntax::locate_source_issue(args, &err);
             report.issues.push(crate::winws_syntax::SyntaxIssue {
-                message: err,
-                token: probe_token(&expanded),
-                line: 0,
-                index: 0,
+                message: if line > 0 && !err.contains("Строка ") {
+                    format!("Строка {line}: {err}")
+                } else {
+                    err
+                },
+                token,
+                line,
+                index,
             });
+            if line > 0 {
+                if let Some(last) = report.errors.last_mut() {
+                    if !last.contains("Строка ") {
+                        *last = format!("Строка {line}: {last}");
+                    }
+                }
+            }
         }
         report
     }
@@ -571,14 +583,6 @@ impl Engine {
         }
         Ok(())
     }
-}
-
-fn probe_token(args: &[String]) -> String {
-    args.iter()
-        .rev()
-        .find(|item| item.starts_with("--"))
-        .cloned()
-        .unwrap_or_default()
 }
 
 fn winws_exe(paths: &AerowayPaths) -> std::path::PathBuf {

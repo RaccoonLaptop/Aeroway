@@ -266,7 +266,7 @@ fn check_tokens(
             None => (flag, None),
         };
         let Some(opt) = OPTIONS.iter().find(|item| item.name == name) else {
-            push(issues, arg, unknown_flag_message(name));
+            push(issues, arg, unknown_flag_message(arg.line, name));
             continue;
         };
         match (opt.need, value) {
@@ -278,7 +278,12 @@ fn check_tokens(
             (Need::Required, None) | (Need::Required, Some("")) => push(
                 issues,
                 arg,
-                format!("Строка {}: параметр --{name} требует значение.", arg.line),
+                missing_value_message(arg.line, name),
+            ),
+            (Need::Optional, Some("")) if matches!(name, "template" | "new" | "cookie") => push(
+                issues,
+                arg,
+                missing_value_message(arg.line, name),
             ),
             (_, Some(value)) => check_value(issues, arg, name, value, bin_dir, lists_dir, lua_dir),
             (_, None) => {}
@@ -436,20 +441,18 @@ fn check_profiles(args: &[ExpandedArg], issues: &mut Vec<SyntaxIssue>) {
             }
             seen_profile_command = true;
         } else if name == "template" {
-            profile_is_template = true;
-            if let Some(value) = value.filter(|item| !item.is_empty()) {
-                profile_name = Some(value.to_string());
+            // `--template=` без имени уже отклонено при разборе токена.
+            if value != Some("") {
+                profile_is_template = true;
+                if let Some(value) = value.filter(|item| !item.is_empty()) {
+                    profile_name = Some(value.to_string());
+                }
             }
             seen_profile_command = true;
         } else if name == "import" {
             let imported = value.unwrap_or("");
-            if imported.is_empty() {
-                push(
-                    issues,
-                    arg,
-                    format!("Строка {}: --import требует имя шаблона.", arg.line),
-                );
-            } else if !templates.contains(imported) {
+            // Пустое `--import=` уже даёт одну ошибку при разборе токена.
+            if !imported.is_empty() && !templates.contains(imported) {
                 push(
                     issues,
                     arg,
@@ -762,13 +765,54 @@ fn join_path(dir: &Path, rest: &str) -> PathBuf {
     path
 }
 
-fn unknown_flag_message(name: &str) -> String {
+fn missing_value_message(line: usize, name: &str) -> String {
+    match name {
+        "import" => format!("Строка {line}: параметр --import требует имя шаблона"),
+        "template" => format!("Строка {line}: параметр --template требует имя шаблона"),
+        "name" => format!("Строка {line}: параметр --name требует имя профиля"),
+        _ => format!("Строка {line}: параметр --{name} требует значение."),
+    }
+}
+
+fn unknown_flag_message(line: usize, name: &str) -> String {
     match nearest_flag(name) {
         Some(suggestion) => format!(
-            "Неизвестный параметр «--{name}». Возможно, вы имели в виду «--{suggestion}»?"
+            "Строка {line}: неизвестный параметр «--{name}». Возможно, вы имели в виду «--{suggestion}»?"
         ),
-        None => format!("Неизвестный параметр «--{name}»."),
+        None => format!("Строка {line}: неизвестный параметр «--{name}»."),
     }
+}
+
+/// Находит исходную строку редактора для ошибки `winws2`.
+///
+/// Номер считается по тексту пользователя до разворачивания плейсхолдеров.
+pub fn locate_source_issue(args: &[String], error: &str) -> (usize, usize, String) {
+    let lower = error.to_lowercase();
+    let mut best: Option<(usize, String)> = None;
+    for (index, raw) in args.iter().enumerate() {
+        let token = raw.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let flag = token.split('=').next().unwrap_or(token);
+        let mentioned = lower.contains(&token.to_lowercase())
+            || (flag.starts_with("--") && lower.contains(&flag.to_lowercase()))
+            || import_mentioned(token, &lower);
+        if mentioned {
+            best = Some((index, token.to_string()));
+        }
+    }
+    match best {
+        Some((index, token)) => (index + 1, index, token),
+        None => (0, 0, String::new()),
+    }
+}
+
+fn import_mentioned(token: &str, error: &str) -> bool {
+    let Some(name) = token.strip_prefix("--import=") else {
+        return false;
+    };
+    !name.is_empty() && error.contains(&format!("template '{name}'"))
 }
 
 fn nearest_flag(name: &str) -> Option<&'static str> {

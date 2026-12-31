@@ -513,7 +513,6 @@ function highlightWinws(text: string, errorLines: Set<number>) {
     if (/^\s*(#|::)/.test(line)) {
       return (
         <span key={lineIndex} className={bad ? "tok-comment syntax-line-error" : "tok-comment"}>
-          {bad && <span className="syntax-error-badge">ошибка</span>}
           {line}
           {"\n"}
         </span>
@@ -532,7 +531,6 @@ function highlightWinws(text: string, errorLines: Set<number>) {
     if (last < line.length) parts.push({ text: line.slice(last) });
     return (
       <span key={lineIndex} className={bad ? "syntax-line-error" : undefined}>
-        {bad && <span className="syntax-error-badge">ошибка</span>}
         {parts.map((part, partIndex) => (
           <span key={partIndex} className={part.cls}>
             {part.text}
@@ -545,24 +543,38 @@ function highlightWinws(text: string, errorLines: Set<number>) {
 }
 
 function SyntaxEditor(props: { value: string; errorLines: Set<number>; onChange: (value: string) => void }) {
+  const gutterRef = useRef<HTMLPreElement>(null);
+  const highlightRef = useRef<HTMLPreElement>(null);
+  const lines = props.value.split("\n");
   return (
     <div className="syntax-wrap">
-      <pre className="syntax-highlight" aria-hidden="true">
-        {highlightWinws(props.value, props.errorLines)}
+      <pre ref={gutterRef} className="syntax-gutter" aria-hidden="true">
+        {lines.map((_, index) => (
+          <span key={index} className={props.errorLines.has(index + 1) ? "syntax-gutter-line bad" : "syntax-gutter-line"}>
+            {index + 1}
+          </span>
+        ))}
       </pre>
-      <textarea
-        className="mono strategy-args syntax-input"
-        value={props.value}
-        spellCheck={false}
-        onChange={(e) => props.onChange(e.target.value)}
-        onScroll={(e) => {
-          const pre = e.currentTarget.previousElementSibling;
-          if (pre) {
-            pre.scrollTop = e.currentTarget.scrollTop;
-            pre.scrollLeft = e.currentTarget.scrollLeft;
-          }
-        }}
-      />
+      <div className="syntax-body">
+        <pre ref={highlightRef} className="syntax-highlight" aria-hidden="true">
+          {highlightWinws(props.value, props.errorLines)}
+        </pre>
+        <textarea
+          className="mono strategy-args syntax-input"
+          value={props.value}
+          spellCheck={false}
+          onChange={(e) => props.onChange(e.target.value)}
+          onScroll={(e) => {
+            const top = e.currentTarget.scrollTop;
+            const left = e.currentTarget.scrollLeft;
+            if (gutterRef.current) gutterRef.current.scrollTop = top;
+            if (highlightRef.current) {
+              highlightRef.current.scrollTop = top;
+              highlightRef.current.scrollLeft = left;
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }

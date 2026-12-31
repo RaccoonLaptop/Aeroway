@@ -464,7 +464,12 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise
       const issues: { message: string; token: string; line: number; index: number }[] = [];
       rawArgs.forEach((item, index) => {
         if (item === "--templat" || item.startsWith("--templat=")) {
-          const message = "Неизвестный параметр «--templat». Возможно, вы имели в виду «--template»?";
+          const message = `Строка ${index + 1}: неизвестный параметр «--templat». Возможно, вы имели в виду «--template»?`;
+          errors.push(message);
+          issues.push({ message, token: item, line: index + 1, index });
+        }
+        if (item === "--import=") {
+          const message = `Строка ${index + 1}: параметр --import требует имя шаблона`;
           errors.push(message);
           issues.push({ message, token: item, line: index + 1, index });
         }

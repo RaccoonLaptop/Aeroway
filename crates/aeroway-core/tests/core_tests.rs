@@ -848,6 +848,7 @@ fn static_validator_rejects_truncated_flag_and_missing_template() {
         "{:?}",
         truncated.errors
     );
+    assert!(truncated.errors.iter().any(|item| item.contains("Строка 2")), "{:?}", truncated.errors);
     assert_eq!(truncated.issues[0].token, "--templat=h");
 
     let bare = syntax_report(&["--wf-tcp-out=443", "--templat"]);
@@ -861,6 +862,46 @@ fn static_validator_rejects_truncated_flag_and_missing_template() {
         "{:?}",
         missing.errors
     );
+}
+
+fn editor_lines_with_error(error_line: &str) -> Vec<String> {
+    [
+        "--wf-tcp-out=443",
+        "--wf-udp-out=443",
+        "{youtube_ws_options}",
+        "--lua-init=@{lua}/zapret-lib.lua",
+        "{youtube_ws_profile}",
+        error_line,
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
+#[test]
+fn placeholder_expansion_keeps_source_line_and_single_import_error() {
+    let lines = editor_lines_with_error("--import=");
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let report = syntax_report(&refs);
+    assert!(!report.ok, "{:?}", report.errors);
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert_eq!(report.issues.len(), 1, "{:?}", report.issues);
+    assert_eq!(report.issues[0].line, 6);
+    assert!(
+        report.errors[0].contains("Строка 6") && report.errors[0].contains("--import") && report.errors[0].contains("шаблон"),
+        "{:?}",
+        report.errors
+    );
+
+    for broken in ["--template=", "--templat", "--import=h"] {
+        let lines = editor_lines_with_error(broken);
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let report = syntax_report(&refs);
+        assert!(!report.ok, "{broken}: {:?}", report.errors);
+        assert_eq!(report.issues.len(), 1, "{broken}: {:?}", report.issues);
+        assert_eq!(report.issues[0].line, 6, "{broken}: {:?}", report.issues);
+        assert!(report.errors[0].contains("Строка 6"), "{broken}: {:?}", report.errors);
+    }
 }
 
 #[test]

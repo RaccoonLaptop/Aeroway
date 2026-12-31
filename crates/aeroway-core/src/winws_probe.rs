@@ -1,8 +1,8 @@
 use crate::hidden_command::hidden_command_capture;
 use std::io::Read;
 use std::path::Path;
-use std::process::Child;
-use std::thread;
+use std::process::{Child, ExitStatus};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const DRY_RUN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -12,6 +12,12 @@ struct ProbeOutput {
     success: bool,
     stdout: String,
     stderr: String,
+}
+
+struct RunningProbe {
+    child: Child,
+    stdout: JoinHandle<String>,
+    stderr: JoinHandle<String>,
 }
 
 /// Проверяет аргументы стратегии через сам `winws2`.
@@ -32,18 +38,20 @@ pub fn probe_strategy_args(exe: &Path, args: &[String]) -> Result<(), String> {
 }
 
 fn run_until_exit(exe: &Path, args: &[String], dry_run: bool, timeout: Duration) -> Result<ProbeOutput, String> {
-    let mut child = spawn(exe, args, dry_run)?;
+    let mut running = spawn(exe, args, dry_run)?;
     let started = Instant::now();
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(collect(child, status.success())),
+        match running.child.try_wait() {
+            Ok(Some(status)) => return Ok(finish(running, status.success(), false)),
             Ok(None) if started.elapsed() >= timeout => {
-                stop_child(&mut child);
+                let _ = stop_child(&mut running.child);
+                let _ = finish(running, false, true);
                 return Err("Ошибка winws2: проверка аргументов не завершилась вовремя".into());
             }
             Ok(None) => thread::sleep(Duration::from_millis(20)),
             Err(err) => {
-                stop_child(&mut child);
+                let _ = stop_child(&mut running.child);
+                let _ = finish(running, false, true);
                 return Err(format!("Ошибка winws2: {err}"));
             }
         }
@@ -51,53 +59,68 @@ fn run_until_exit(exe: &Path, args: &[String], dry_run: bool, timeout: Duration)
 }
 
 fn run_for(exe: &Path, args: &[String], duration: Duration) -> Result<ProbeOutput, String> {
-    let mut child = spawn(exe, args, false)?;
-    thread::sleep(duration);
-    let success = match child.try_wait() {
-        Ok(Some(status)) => status.success(),
-        Ok(None) => {
-            stop_child(&mut child);
-            true
+    let mut running = spawn(exe, args, false)?;
+    let started = Instant::now();
+    loop {
+        match running.child.try_wait() {
+            Ok(Some(status)) => return Ok(finish(running, status.success(), false)),
+            Ok(None) if started.elapsed() >= duration => {
+                // Процесс ещё жив: это штатный короткий запуск. Код после kill()
+                // на Windows обычно 1, его нельзя считать ошибкой аргументов.
+                let _ = stop_child(&mut running.child);
+                return Ok(finish(running, true, true));
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(err) => {
+                let _ = stop_child(&mut running.child);
+                let _ = finish(running, false, true);
+                return Err(format!("Ошибка winws2: {err}"));
+            }
         }
-        Err(err) => {
-            stop_child(&mut child);
-            return Err(format!("Ошибка winws2: {err}"));
-        }
-    };
-    Ok(collect(child, success))
+    }
 }
 
-fn spawn(exe: &Path, args: &[String], dry_run: bool) -> Result<Child, String> {
+fn spawn(exe: &Path, args: &[String], dry_run: bool) -> Result<RunningProbe, String> {
     let mut command = hidden_command_capture(exe);
     command.args(args);
     if dry_run {
         command.arg("--dry-run");
     }
-    command
+    let mut child = command
         .spawn()
-        .map_err(|err| format!("не удалось запустить winws2 для проверки: {err}"))
+        .map_err(|err| format!("не удалось запустить winws2 для проверки: {err}"))?;
+    let stdout = read_pipe(child.stdout.take());
+    let stderr = read_pipe(child.stderr.take());
+    Ok(RunningProbe {
+        child,
+        stdout,
+        stderr,
+    })
 }
 
-fn collect(mut child: Child, success: bool) -> ProbeOutput {
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let _ = pipe.read_to_string(&mut stdout);
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
-    let _ = child.wait();
+fn read_pipe(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
+    thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_string(&mut text);
+        }
+        text
+    })
+}
+
+fn finish(running: RunningProbe, success: bool, killed: bool) -> ProbeOutput {
+    let stdout = running.stdout.join().unwrap_or_default();
+    let stderr = running.stderr.join().unwrap_or_default();
     ProbeOutput {
-        success,
+        success: if killed { true } else { success },
         stdout,
         stderr,
     }
 }
 
-fn stop_child(child: &mut Child) {
+fn stop_child(child: &mut Child) -> Option<ExitStatus> {
     let _ = child.kill();
-    let _ = child.wait();
+    child.wait().ok()
 }
 
 fn dry_run_unsupported(output: &ProbeOutput) -> bool {
@@ -143,20 +166,23 @@ fn windivert_permission_only(text: &str) -> bool {
 }
 
 fn first_problem_line(text: &str) -> Option<String> {
-    text.lines().map(str::trim).find(|line| {
-        if line.is_empty() {
-            return false;
-        }
-        let lower = line.to_ascii_lowercase();
-        lower.contains("template")
-            || lower.contains("unknown option")
-            || lower.contains("unrecognized")
-            || lower.contains("invalid")
-            || lower.contains("missing")
-            || lower.contains("not found")
-            || lower.contains("failed")
-            || (lower.contains("error") && !lower.contains("windivert"))
-    }).map(str::to_string)
+    text.lines()
+        .map(str::trim)
+        .find(|line| {
+            if line.is_empty() {
+                return false;
+            }
+            let lower = line.to_ascii_lowercase();
+            lower.contains("template")
+                || lower.contains("unknown option")
+                || lower.contains("unrecognized")
+                || lower.contains("invalid")
+                || lower.contains("missing")
+                || lower.contains("not found")
+                || lower.contains("failed")
+                || (lower.contains("error") && !lower.contains("windivert"))
+        })
+        .map(str::to_string)
 }
 
 fn first_nonempty(text: &str) -> Option<String> {

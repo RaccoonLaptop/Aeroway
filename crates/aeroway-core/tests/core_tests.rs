@@ -608,29 +608,37 @@ fn fake_winws2_binary() -> PathBuf {
 const FAKE_WINWS2_SOURCE: &str = r#"
 use std::env;
 use std::fs;
+use std::io::{self, Write};
 use std::thread;
 use std::time::Duration;
 
+fn fail(message: &str) -> ! {
+    let _ = writeln!(io::stderr(), "{message}");
+    let _ = io::stderr().flush();
+    std::process::exit(1);
+}
+
 fn main() {
     let exe = env::current_exe().unwrap();
-    let mode = fs::read_to_string(exe.parent().unwrap().join("fake-winws2.mode")).unwrap_or_else(|_| "ok".into());
+    let dir = exe.parent().unwrap();
+    let mode = fs::read_to_string(dir.join("fake-winws2.mode")).unwrap_or_else(|_| "ok".into());
     let args: Vec<String> = env::args().skip(1).collect();
     let dry = args.iter().any(|item| item == "--dry-run");
     if mode.trim() == "hang" && dry {
-        eprintln!("unknown option --dry-run");
-        std::process::exit(1);
+        fail("unknown option --dry-run");
     }
     if args.iter().any(|item| item == "--templat" || item.starts_with("--templat=")) {
-        eprintln!("template 'h' not found");
-        std::process::exit(1);
+        fail("template 'h' not found");
     }
     if mode.trim() == "exit" {
-        eprintln!("winws2 failed");
+        let _ = writeln!(io::stderr(), "winws2 failed");
+        let _ = io::stderr().flush();
         std::process::exit(2);
     }
     if !dry {
-        let pid_path = exe.parent().unwrap().join("fake-winws2.pid");
-        fs::write(pid_path, std::process::id().to_string()).unwrap();
+        fs::write(dir.join("fake-winws2.pid"), std::process::id().to_string()).unwrap();
+        // Не использовать timeout: на Windows при перенаправленном stdin он сразу падает.
+        // Ожидание только через sleep, без чтения stdin.
         thread::sleep(Duration::from_secs(30));
     }
 }

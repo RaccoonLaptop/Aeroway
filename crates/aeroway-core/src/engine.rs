@@ -377,6 +377,7 @@ impl Engine {
             personal: true,
             editable: true,
             builtin: builtin.strategies.iter().any(|item| item.id == strategy_id),
+            overridden: builtin.strategies.iter().any(|item| item.id == strategy_id),
             engine: "winws2".into(),
             source: "user".into(),
             args,

@@ -40,12 +40,31 @@ impl AerowayPaths {
     }
 
     pub fn from_install_dir(install_dir: PathBuf) -> Result<Self> {
+        Self::from_install_dir_with_override(
+            install_dir,
+            env::var("AEROWAY_DATA_DIR").ok().as_deref(),
+        )
+    }
+
+    /// Собирает пути с явной папкой данных и не читает `AEROWAY_DATA_DIR`.
+    pub fn from_install_dir_with_data_dir(
+        install_dir: PathBuf,
+        data_dir: impl AsRef<Path>,
+    ) -> Result<Self> {
+        let data_dir = data_dir.as_ref().to_string_lossy().into_owned();
+        Self::from_install_dir_with_override(install_dir, Some(data_dir.as_str()))
+    }
+
+    fn from_install_dir_with_override(
+        install_dir: PathBuf,
+        data_dir_override: Option<&str>,
+    ) -> Result<Self> {
         let local = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
         let layout = resolve_data_layout(
             &install_dir,
             &local,
             preview_marker_present(&install_dir),
-            env::var("AEROWAY_DATA_DIR").ok().as_deref(),
+            data_dir_override,
         );
         fs::create_dir_all(&layout.data_dir)?;
 

@@ -13,7 +13,7 @@
 - Стратегии Flowseal 2.0.0 перенесены в `packaging/strategies.json`.
 - Авторская `Niko_ALT11` переписана на синтаксис `winws2`.
 - Старый `winws.exe`, `.bat`-стратегии, `service.bat` и PowerShell-тесты больше не используются.
-- Тест стратегий написан на Rust (`tokio` + `reqwest`): HTTPS/TLS, ping, кнопка «Стоп», сортировка лучших результатов.
+- Тест стратегий написан на Rust (`tokio` + `reqwest`): стандартный режим HTTP/TLS/ping и DPI-проверка TCP 16–20 КБ, кнопка «Стоп», сортировка лучших результатов. Стратегии с результатом 0% не попадают в Топ-3.
 - YouTube WS по умолчанию `ws-disorder`. Скрытие WinDivert / служба `Monkey` по умолчанию выключены.
 - Настройки и `test_results.json` хранятся в `%LOCALAPPDATA%\Aeroway`.
 - Тестовая сборка ставится рядом: `%LOCALAPPDATA%\Aeroway-Preview`, данные — в `%LOCALAPPDATA%\Aeroway-Preview\data`.

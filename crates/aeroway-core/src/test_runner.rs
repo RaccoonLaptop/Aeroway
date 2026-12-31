@@ -244,6 +244,40 @@ async fn check_tls(url: &str, version: reqwest::tls::Version, timeout_dur: Durat
     }
 }
 
+/// Как закончилось чтение тела при DPI-проверке.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DpiReadEnd {
+    ReachedLimit,
+    Completed,
+    Interrupted,
+    TimedOut,
+}
+
+const DPI_OK_BYTES: usize = 20_480;
+const DPI_FREEZE_MIN: usize = 16_000;
+const DPI_FREEZE_MAX: usize = 20_480;
+
+/// Классифицирует DPI-проверку: HTTP-ошибки и короткий штатный ответ не считаются FREEZE.
+pub fn classify_dpi_download(status: u16, bytes: usize, end: DpiReadEnd) -> (bool, String) {
+    if !(200..400).contains(&status) {
+        return (false, format!("HTTP {status}"));
+    }
+    if bytes >= DPI_OK_BYTES || end == DpiReadEnd::ReachedLimit {
+        return (true, format!("OK · {bytes} байт"));
+    }
+    let frozen = (DPI_FREEZE_MIN..=DPI_FREEZE_MAX).contains(&bytes);
+    match end {
+        DpiReadEnd::Interrupted | DpiReadEnd::TimedOut if frozen => {
+            (false, format!("FREEZE · {bytes} байт"))
+        }
+        DpiReadEnd::TimedOut => (false, "таймаут".into()),
+        DpiReadEnd::Interrupted => (false, format!("обрыв · {bytes} байт")),
+        DpiReadEnd::Completed | DpiReadEnd::ReachedLimit => {
+            (false, format!("мало данных · {bytes} байт"))
+        }
+    }
+}
+
 /// DPI-проверка: скачивание больше 20 КБ и детект зависания на 16–20 КБ.
 pub async fn check_dpi(url: &str) -> (bool, String, Option<u64>) {
     let started = Instant::now();
@@ -259,44 +293,36 @@ pub async fn check_dpi(url: &str) -> (bool, String, Option<u64>) {
         Ok(response) => response,
         Err(err) => return (false, sanitize_error(&err.to_string()), Some(started.elapsed().as_millis() as u64)),
     };
+    let status = response.status().as_u16();
+    if !(200..400).contains(&status) {
+        return (
+            false,
+            format!("HTTP {status}"),
+            Some(started.elapsed().as_millis() as u64),
+        );
+    }
     let mut stream = response.bytes_stream();
     let mut total = 0usize;
     loop {
         match timeout(Duration::from_secs(3), stream.next()).await {
             Ok(Some(Ok(chunk))) => {
                 total += chunk.len();
-                if total >= 20_480 {
-                    return (true, format!("OK · {total} байт"), Some(started.elapsed().as_millis() as u64));
+                if total >= DPI_OK_BYTES {
+                    let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::ReachedLimit);
+                    return (ok, detail, Some(started.elapsed().as_millis() as u64));
                 }
             }
-            Ok(Some(Err(err))) => {
-                let frozen = (12_000..=24_000).contains(&total);
-                let detail = if frozen {
-                    format!("FREEZE · {total} байт")
-                } else {
-                    sanitize_error(&err.to_string())
-                };
-                return (false, detail, Some(started.elapsed().as_millis() as u64));
+            Ok(Some(Err(_))) => {
+                let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::Interrupted);
+                return (ok, detail, Some(started.elapsed().as_millis() as u64));
             }
             Ok(None) => {
-                let ok = total >= 20_480;
-                let detail = if ok {
-                    format!("OK · {total} байт")
-                } else if (12_000..=24_000).contains(&total) {
-                    format!("FREEZE · {total} байт")
-                } else {
-                    format!("мало данных · {total} байт")
-                };
+                let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::Completed);
                 return (ok, detail, Some(started.elapsed().as_millis() as u64));
             }
             Err(_) => {
-                let frozen = total > 0 && total < 20_480;
-                let detail = if frozen {
-                    format!("FREEZE · {total} байт")
-                } else {
-                    "таймаут".into()
-                };
-                return (false, detail, Some(started.elapsed().as_millis() as u64));
+                let (ok, detail) = classify_dpi_download(status, total, DpiReadEnd::TimedOut);
+                return (ok, detail, Some(started.elapsed().as_millis() as u64));
             }
         }
     }
@@ -589,4 +615,43 @@ async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool, kind: TestKi
         }
     }
     checks
+}
+
+#[cfg(test)]
+mod dpi_tests {
+    use super::{classify_dpi_download, DpiReadEnd};
+
+    #[test]
+    fn http_errors_are_not_success_or_freeze() {
+        let (ok, detail) = classify_dpi_download(403, 18_000, DpiReadEnd::TimedOut);
+        assert!(!ok);
+        assert_eq!(detail, "HTTP 403");
+        let (ok, detail) = classify_dpi_download(500, 24_000, DpiReadEnd::ReachedLimit);
+        assert!(!ok);
+        assert_eq!(detail, "HTTP 500");
+    }
+
+    #[test]
+    fn short_completed_response_is_not_freeze() {
+        let (ok, detail) = classify_dpi_download(200, 18_000, DpiReadEnd::Completed);
+        assert!(!ok);
+        assert_eq!(detail, "мало данных · 18000 байт");
+    }
+
+    #[test]
+    fn stall_in_16_20kb_is_freeze() {
+        let (ok, detail) = classify_dpi_download(200, 18_432, DpiReadEnd::TimedOut);
+        assert!(!ok);
+        assert_eq!(detail, "FREEZE · 18432 байт");
+        let (ok, detail) = classify_dpi_download(200, 17_000, DpiReadEnd::Interrupted);
+        assert!(!ok);
+        assert_eq!(detail, "FREEZE · 17000 байт");
+    }
+
+    #[test]
+    fn download_over_20kb_is_ok() {
+        let (ok, detail) = classify_dpi_download(200, 20_480, DpiReadEnd::ReachedLimit);
+        assert!(ok);
+        assert!(detail.starts_with("OK"));
+    }
 }

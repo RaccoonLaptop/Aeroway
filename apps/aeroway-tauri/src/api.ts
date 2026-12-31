@@ -7,6 +7,7 @@ export type Strategy = {
   personal: boolean;
   editable?: boolean;
   builtin?: boolean;
+  overridden?: boolean;
   args?: string[];
 };
 
@@ -111,7 +112,7 @@ async function loadMockStrategies(): Promise<Strategy[]> {
   const response = await fetch("/strategies.json");
   const catalog = (await response.json()) as { strategies: Strategy[] };
   mockStrategies = [...catalog.strategies]
-    .map((strategy) => ({ ...strategy, editable: false, builtin: true }))
+    .map((strategy) => ({ ...strategy, editable: false, builtin: true, overridden: false }))
     .sort((a, b) => {
       if (a.personal !== b.personal) return a.personal ? -1 : 1;
       return a.name.localeCompare(b.name, "ru", { numeric: true });
@@ -255,6 +256,8 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
         recommended: false,
         personal: true,
         editable: true,
+        builtin: Boolean(mockSnap.strategies.find((item) => item.id === id)?.builtin),
+        overridden: Boolean(mockSnap.strategies.find((item) => item.id === id)?.builtin),
         args: nextArgs,
       };
       mockSnap.strategies = [strategy, ...mockSnap.strategies.filter((item) => item.id !== id)];

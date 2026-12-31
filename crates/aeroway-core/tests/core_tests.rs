@@ -13,15 +13,6 @@ use aeroway_core::update::{is_newer, UpdateManifest};
 use aeroway_core::youtube_ws::{self, YoutubeWsExpansion, YoutubeWsMode};
 use pretty_assertions::assert_eq;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
-
-static DATA_DIR_ENV_LOCK: Mutex<()> = Mutex::new(());
-
-fn lock_data_dir_env() -> MutexGuard<'static, ()> {
-    DATA_DIR_ENV_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -406,10 +397,7 @@ fn game_filter_roundtrip() {
 
 fn isolated_paths() -> (tempfile::TempDir, AerowayPaths) {
     let dir = tempfile::tempdir().unwrap();
-    let mut paths = {
-        let _guard = lock_data_dir_env();
-        AerowayPaths::from_install_dir(repo_root()).unwrap()
-    };
+    let mut paths = AerowayPaths::from_install_dir(repo_root()).unwrap();
     paths.data_dir = dir.path().to_path_buf();
     paths.utils_dir = paths.data_dir.clone();
     paths.lists_dir = dir.path().join("lists");
@@ -482,6 +470,7 @@ fn merge_keeps_builtin_and_adds_user_override() {
         personal: true,
         editable: true,
         builtin: true,
+        overridden: false,
         engine: "winws2".into(),
         source: "user".into(),
         args: vec!["--new".into(), "{youtube_ws_options}".into()],
@@ -494,6 +483,7 @@ fn merge_keeps_builtin_and_adds_user_override() {
         personal: false,
         editable: false,
         builtin: false,
+        overridden: false,
         engine: "winws2".into(),
         source: "user".into(),
         args: vec!["--new".into()],
@@ -502,10 +492,13 @@ fn merge_keeps_builtin_and_adds_user_override() {
     assert_eq!(merged.strategies.len(), 26);
     let niko = merged.get("niko-alt11").unwrap();
     assert!(niko.editable);
+    assert!(niko.overridden);
     assert_eq!(niko.name, "Niko_ALT11 правка");
     let demo = merged.get("user-demo").unwrap();
     assert!(demo.personal);
     assert!(demo.editable);
+    assert!(!demo.overridden);
+    assert!(!catalog().get("general").unwrap().overridden);
 }
 
 #[test]
@@ -567,13 +560,10 @@ fn deleting_selected_user_strategy_falls_back_to_niko() {
 
 #[test]
 fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
-    let _guard = lock_data_dir_env();
     let install = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     fs_write_preview_install(install.path());
-    std::env::set_var("AEROWAY_DATA_DIR", data.path());
-    let paths = AerowayPaths::from_install_dir(install.path().to_path_buf()).unwrap();
-    std::env::remove_var("AEROWAY_DATA_DIR");
+    let paths = AerowayPaths::from_install_dir_with_data_dir(install.path().to_path_buf(), data.path()).unwrap();
     assert!(paths.preview);
     assert_eq!(paths.data_dir, data.path());
     assert_eq!(paths.settings_json, data.path().join("settings.json"));

@@ -647,21 +647,25 @@ function StrategiesPage(props: {
                 <button className="btn" onClick={() => void saveEditor()}>
                   Сохранить
                 </button>
-                {editor.mode === "edit" && props.strategies.find((item) => item.id === editor.id)?.builtin && (
+                {editor.mode === "edit" && props.strategies.find((item) => item.id === editor.id)?.overridden && (
                   <button
                     className="btn secondary"
                     onClick={async () => {
                       if (!editor.id) return;
-                      const restored = await api.resetStrategy(editor.id);
-                      props.toast("Стратегия сброшена к стандартной");
-                      await props.onRefresh();
-                      setEditor({
-                        mode: "edit",
-                        id: restored.id,
-                        name: restored.name,
-                        description: restored.description,
-                        argsText: (restored.args ?? []).join("\n"),
-                      });
+                      try {
+                        const restored = await api.resetStrategy(editor.id);
+                        props.toast("Стратегия сброшена к стандартной");
+                        await props.onRefresh();
+                        setEditor({
+                          mode: "edit",
+                          id: restored.id,
+                          name: restored.name,
+                          description: restored.description,
+                          argsText: (restored.args ?? []).join("\n"),
+                        });
+                      } catch (err) {
+                        props.toast(String(err));
+                      }
                     }}
                   >
                     Сбросить к стандартной

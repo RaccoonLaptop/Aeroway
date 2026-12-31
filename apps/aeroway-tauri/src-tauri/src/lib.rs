@@ -225,23 +225,71 @@ fn show_main_window(app: &AppHandle) {
     let _ = builder.build();
 }
 
-fn show_tray_menu(app: &AppHandle, x: f64, y: f64) {
-    if let Some(window) = app.get_webview_window("tray-menu") {
-        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
+const TRAY_MENU_WIDTH: f64 = 280.0;
+const TRAY_MENU_HEIGHT: f64 = 280.0;
+
+fn started_in_tray() -> bool {
+    std::env::args().any(|arg| arg == "--tray")
+}
+
+fn tray_click_point(position: tauri::Position) -> (bool, f64, f64) {
+    match position {
+        tauri::Position::Physical(pos) => (true, pos.x as f64, pos.y as f64),
+        tauri::Position::Logical(pos) => (false, pos.x, pos.y),
     }
-    let _ = WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("index.html?window=tray".into()))
-        .title("Aeroway")
-        .inner_size(280.0, 280.0)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .focused(true)
-        .position(x, y)
-        .build();
+}
+
+fn place_tray_menu(app: &AppHandle, window: &tauri::WebviewWindow, physical: bool, x: f64, y: f64) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let click_x = if physical { x } else { x * scale };
+    let click_y = if physical { y } else { y * scale };
+    let menu_w = (TRAY_MENU_WIDTH * scale).round() as i32;
+    let menu_h = (TRAY_MENU_HEIGHT * scale).round() as i32;
+    let mut left = click_x.round() as i32;
+    let mut top = click_y.round() as i32 - menu_h;
+    let monitor = app
+        .monitor_from_point(click_x, click_y)
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let origin = monitor.position();
+        let size = monitor.size();
+        let min_x = origin.x;
+        let min_y = origin.y;
+        let max_x = origin.x + size.width as i32 - menu_w;
+        let max_y = origin.y + size.height as i32 - menu_h;
+        left = left.clamp(min_x, max_x.max(min_x));
+        top = top.clamp(min_y, max_y.max(min_y));
+    } else {
+        left = left.max(8);
+        top = top.max(8);
+    }
+    let _ = window.set_position(tauri::PhysicalPosition::new(left, top));
+}
+
+fn show_tray_menu(app: &AppHandle, physical: bool, x: f64, y: f64) {
+    let window = if let Some(window) = app.get_webview_window("tray-menu") {
+        window
+    } else {
+        match WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("index.html?window=tray".into()))
+            .title("Aeroway")
+            .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focused(true)
+            .visible(false)
+            .build()
+        {
+            Ok(window) => window,
+            Err(_) => return,
+        }
+    };
+    place_tray_menu(app, &window, physical, x, y);
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 fn destroy_main_window(app: &AppHandle) {
@@ -306,11 +354,8 @@ pub fn run() {
                         rect,
                         ..
                     } => {
-                        let (x, y) = match rect.position {
-                            tauri::Position::Physical(pos) => (pos.x as f64, pos.y as f64),
-                            tauri::Position::Logical(pos) => (pos.x, pos.y),
-                        };
-                        show_tray_menu(tray.app_handle(), x, (y - 290.0).max(8.0));
+                        let (physical, x, y) = tray_click_point(rect.position);
+                        show_tray_menu(tray.app_handle(), physical, x, y);
                     }
                     _ => {}
                 });
@@ -319,7 +364,9 @@ pub fn run() {
             }
             let _tray = tray.build(app)?;
 
-            show_main_window(app.handle());
+            if !started_in_tray() {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -332,15 +379,9 @@ pub fn run() {
             if window.label() != "main" {
                 return;
             }
-            match event {
-                WindowEvent::CloseRequested { api, .. } => {
-                    api.prevent_close();
-                    let _ = window.destroy();
-                }
-                WindowEvent::Focused(false) if window.label() == "tray-menu" => {
-                    let _ = window.hide();
-                }
-                _ => {}
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.destroy();
             }
         })
         .build(tauri::generate_context!())

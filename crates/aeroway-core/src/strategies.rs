@@ -33,6 +33,9 @@ pub struct Strategy {
     /// Стратегия есть во встроенном `strategies.json`.
     #[serde(default)]
     pub builtin: bool,
+    /// Встроенная стратегия перекрыта записью из `user_strategies.json`.
+    #[serde(default)]
+    pub overridden: bool,
     #[serde(default = "default_engine")]
     pub engine: String,
     #[serde(default)]
@@ -100,6 +103,7 @@ impl StrategyCatalog {
         for strategy in &mut catalog.strategies {
             strategy.editable = false;
             strategy.builtin = true;
+            strategy.overridden = false;
         }
         catalog.sort();
         Ok(catalog)
@@ -174,9 +178,11 @@ pub fn merge_catalog(mut builtin: StrategyCatalog, user: Vec<Strategy>) -> Strat
         strategy.editable = true;
         if let Some(existing) = builtin.strategies.iter_mut().find(|item| item.id == strategy.id) {
             strategy.builtin = true;
+            strategy.overridden = true;
             *existing = strategy;
         } else {
             strategy.builtin = false;
+            strategy.overridden = false;
             builtin.strategies.push(strategy);
         }
     }

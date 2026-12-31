@@ -211,6 +211,18 @@ fn production_installer_keeps_v2120_app_id_and_cleans_csharp_files() {
     assert!(iss.contains("OutputBaseFilename=Aeroway-Setup"));
     assert!(iss.contains("CloseApplications=yes"));
     assert!(iss.contains("winws2.exe"));
+    assert!(iss.contains("Aeroway-Preview.exe"));
+    assert!(iss.contains("taskkill /F /T /IM Aeroway.exe") || iss.contains("/F /T /IM "));
+    assert!(iss.contains("sc stop WinDivert"));
+    assert!(iss.contains("sc stop WinDivert14"));
+    assert!(iss.contains("sc stop Monkey"));
+    assert!(iss.contains("sc stop Aeroway"));
+    assert!(iss.contains("sc stop AerowayService"));
+    assert!(iss.contains("sc stop zapret"));
+    assert!(iss.contains("'runas'"));
+    assert!(iss.contains("Sleep(1000)"));
+    assert!(iss.contains("PrepareToInstall"));
+    assert!(iss.contains("OutputBaseFilename=Aeroway-Preview-Setup"));
     assert!(iss.contains(r"{app}\Aeroway.dll"));
     assert!(iss.contains(r"{app}\Aeroway.deps.json"));
     assert!(iss.contains(r"{app}\Aeroway.runtimeconfig.json"));

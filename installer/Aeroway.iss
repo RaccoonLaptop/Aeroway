@@ -56,7 +56,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
 CloseApplications=yes
-CloseApplicationsFilter=Aeroway.exe,ZapretUI.exe,Aeroway-Dev.exe,winws.exe,winws2.exe,*.dll
+CloseApplicationsFilter=Aeroway.exe,Aeroway-Preview.exe,ZapretUI.exe,Aeroway-Dev.exe,winws.exe,winws2.exe,*.dll
 RestartApplications=no
 
 [Languages]
@@ -123,11 +123,23 @@ Filename: "{app}\Aeroway.exe"; Description: "Запустить Aeroway"; Flags:
 #endif
 
 [Code]
+function SetupHasAdmin: Boolean;
+begin
+  Result := IsAdmin or IsAdminInstallMode;
+end;
+
 procedure StopProcess(const ImageName: String);
 var
   ResultCode: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure StopService(const ServiceName: String);
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop ' + ServiceName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function ProcessRunning(const ImageName: String): Boolean;
@@ -143,6 +155,117 @@ begin
     ResultCode) and (ResultCode = 0);
 end;
 
+function ServiceBusy(const ServiceName: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := Exec(
+    ExpandConstant('{cmd}'),
+    '/C sc query ' + ServiceName + ' | find /I "RUNNING"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode) and (ResultCode = 0);
+  if not Result then
+    Result := Exec(
+      ExpandConstant('{cmd}'),
+      '/C sc query ' + ServiceName + ' | find /I "STOP_PENDING"',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode) and (ResultCode = 0);
+end;
+
+function DriverFileLocked(const FileName: String): Boolean;
+var
+  SysPath: String;
+  Probe: String;
+begin
+  Result := False;
+  SysPath := ExpandConstant('{app}\zapret\bin\') + FileName;
+  if not FileExists(SysPath) then
+    Exit;
+  Probe := SysPath + '.unlock';
+  if RenameFile(SysPath, Probe) then
+    RenameFile(Probe, SysPath)
+  else
+    Result := True;
+end;
+
+function RuntimeNeedsUnlock: Boolean;
+begin
+  Result :=
+    ProcessRunning('Aeroway.exe') or
+    ProcessRunning('Aeroway-Preview.exe') or
+    ProcessRunning('ZapretUI.exe') or
+    ProcessRunning('Aeroway-Dev.exe') or
+    ProcessRunning('winws2.exe') or
+    ProcessRunning('winws.exe') or
+    ServiceBusy('Aeroway') or
+    ServiceBusy('AerowayService') or
+    ServiceBusy('zapret') or
+    ServiceBusy('WinDivert') or
+    ServiceBusy('WinDivert14') or
+    ServiceBusy('Monkey') or
+    DriverFileLocked('WinDivert64.sys') or
+    DriverFileLocked('Monkey64.sys');
+end;
+
+procedure StopRuntimeDirect;
+begin
+  StopProcess('Aeroway.exe');
+  StopProcess('Aeroway-Preview.exe');
+  StopProcess('ZapretUI.exe');
+  StopProcess('Aeroway-Dev.exe');
+  StopProcess('winws2.exe');
+  StopProcess('winws.exe');
+  StopService('Aeroway');
+  StopService('AerowayService');
+  StopService('zapret');
+  StopService('WinDivert');
+  StopService('WinDivert14');
+  StopService('Monkey');
+end;
+
+function WriteUnlockScript: String;
+var
+  Script: String;
+begin
+  Result := ExpandConstant('{tmp}\aeroway-unlock.cmd');
+  Script :=
+    '@echo off' + #13#10 +
+    'taskkill /F /T /IM Aeroway.exe' + #13#10 +
+    'taskkill /F /T /IM Aeroway-Preview.exe' + #13#10 +
+    'taskkill /F /T /IM ZapretUI.exe' + #13#10 +
+    'taskkill /F /T /IM Aeroway-Dev.exe' + #13#10 +
+    'taskkill /F /T /IM winws2.exe' + #13#10 +
+    'taskkill /F /T /IM winws.exe' + #13#10 +
+    'sc stop Aeroway' + #13#10 +
+    'sc stop AerowayService' + #13#10 +
+    'sc stop zapret' + #13#10 +
+    'sc stop WinDivert' + #13#10 +
+    'sc stop WinDivert14' + #13#10 +
+    'sc stop Monkey' + #13#10 +
+    'ping -n 2 127.0.0.1 >nul' + #13#10;
+  SaveStringToFile(Result, Script, False);
+end;
+
+function ElevateUnlock: Boolean;
+var
+  ErrorCode: Integer;
+  Script: String;
+begin
+  Script := WriteUnlockScript;
+  Result := ShellExec(
+    'runas',
+    ExpandConstant('{cmd}'),
+    '/D /C "' + Script + '"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ErrorCode);
+end;
+
 procedure WaitUntilStopped(const ImageName: String);
 var
   Attempt: Integer;
@@ -155,17 +278,46 @@ begin
   end;
 end;
 
+procedure WaitUntilServiceIdle(const ServiceName: String);
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to 20 do
+  begin
+    if not ServiceBusy(ServiceName) then
+      Exit;
+    Sleep(250);
+  end;
+end;
+
+procedure WaitForDriverRelease;
+begin
+  WaitUntilStopped('Aeroway.exe');
+  WaitUntilStopped('Aeroway-Preview.exe');
+  WaitUntilStopped('winws2.exe');
+  WaitUntilStopped('winws.exe');
+  WaitUntilServiceIdle('zapret');
+  WaitUntilServiceIdle('WinDivert');
+  WaitUntilServiceIdle('WinDivert14');
+  WaitUntilServiceIdle('Monkey');
+  Sleep(1000);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopProcess('Aeroway.exe');
-  StopProcess('ZapretUI.exe');
-  StopProcess('Aeroway-Dev.exe');
-  StopProcess('winws.exe');
-  StopProcess('winws2.exe');
-  WaitUntilStopped('Aeroway.exe');
-  WaitUntilStopped('winws2.exe');
   NeedsRestart := False;
   Result := '';
+  if SetupHasAdmin then
+    StopRuntimeDirect
+  else if RuntimeNeedsUnlock then
+  begin
+    if not ElevateUnlock then
+    begin
+      Result := 'Не удалось получить права администратора, чтобы выгрузить WinDivert и закрыть Aeroway. Повторите установку и подтвердите запрос UAC.';
+      Exit;
+    end;
+  end;
+  WaitForDriverRelease;
 end;
 
 #ifndef PreviewBuild

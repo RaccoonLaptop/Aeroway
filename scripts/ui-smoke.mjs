@@ -177,7 +177,16 @@ async function main() {
       for (const [label, slug] of pages) {
         await clickNav(page, label);
         if (slug === "home") {
-          await page.waitForSelector(".power-status", { timeout: 8000 });
+          await page.waitForSelector(".launch-pill", { timeout: 8000 });
+          if (!(await page.getByRole("button", { name: "▶ ЗАПУСТИТЬ" }).count())) {
+            throw new Error("на Главной нет кнопки ЗАПУСТИТЬ");
+          }
+          if (!(await page.locator(".sidebar-status", { hasText: "Остановлен" }).count())) {
+            throw new Error("в сайдбаре нет плашки Остановлен");
+          }
+          if (!(await page.locator(".home-autostart", { hasText: "Автозапуск" }).count())) {
+            throw new Error("под кнопкой запуска нет тумблера Автозапуск");
+          }
           if (await page.getByRole("button", { name: "⚡ Автоподбор" }).count()) {
             throw new Error("на Главной осталась кнопка Автоподбор");
           }
@@ -214,6 +223,32 @@ async function main() {
           }
           if (!(await page.locator("canvas.home-backdrop").count())) {
             throw new Error("на Главной нет графика скорости");
+          }
+          const homeBoxes = await page.evaluate(() => {
+            const pick = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+            return {
+              pill: pick(".launch-pill"),
+              autostart: pick(".home-autostart"),
+              card: pick(".selected-strategy"),
+              chips: pick(".quick-strip"),
+              height: window.innerHeight,
+              scroll: document.documentElement.scrollHeight,
+            };
+          });
+          const stacked = [homeBoxes.pill, homeBoxes.autostart, homeBoxes.card, homeBoxes.chips];
+          if (stacked.some((box) => !box)) {
+            throw new Error("на Главной не хватает кнопки, тумблера, карточки или чипов");
+          }
+          for (let index = 0; index < stacked.length - 1; index += 1) {
+            if (stacked[index].bottom > stacked[index + 1].top + 1) {
+              throw new Error("элементы Главной налезают друг на друга");
+            }
+          }
+          if (homeBoxes.chips.bottom > homeBoxes.height - 72) {
+            throw new Error("чипы Главной заходят на график скорости");
+          }
+          if (homeBoxes.scroll > homeBoxes.height + 2) {
+            throw new Error("Главная прокручивается по вертикали");
           }
         } else {
           await page.waitForSelector(".page-title", { timeout: 8000 });
@@ -361,7 +396,16 @@ async function main() {
             throw new Error("карточки стратегий не показали стандартный результат и отдельный маркер DPI");
           }
           await clickNav(page, "Главная");
-          await page.waitForSelector(".power-status", { timeout: 8000 });
+          await page.waitForSelector(".launch-pill", { timeout: 8000 });
+          if (!(await page.getByRole("button", { name: "▶ ЗАПУСТИТЬ" }).count())) {
+            throw new Error("на Главной нет кнопки ЗАПУСТИТЬ");
+          }
+          if (!(await page.locator(".sidebar-status", { hasText: "Остановлен" }).count())) {
+            throw new Error("в сайдбаре нет плашки Остановлен");
+          }
+          if (!(await page.locator(".home-autostart", { hasText: "Автозапуск" }).count())) {
+            throw new Error("под кнопкой запуска нет тумблера Автозапуск");
+          }
           if (!(await page.getByText("Топ 1 · 100%").count()) || !(await page.getByText("DPI: ОК").count())) {
             throw new Error("Главная не показала стандартный результат и отдельный маркер DPI");
           }

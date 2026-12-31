@@ -101,20 +101,22 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
       const timeMs = now - started;
       const flow = flowRef.current;
       const speed = running ? 1.05 : 0.07;
-      const amplitude = running ? crest(flow, animate ? timeMs : 0) : 3;
-      const alpha = running ? 34 : 10;
+      const amplitude = running ? crest(flow, animate ? timeMs : 0) * 1.15 : 8;
+      const alpha = running ? 42 : 14;
+      const crestLine = running ? 0.34 : 0.42;
       const t = (animate ? timeMs / 1000 : 0) * speed;
-      for (let wave = 0; wave < 4; wave += 1) {
+      for (let wave = 0; wave < 5; wave += 1) {
         ctx.beginPath();
         ctx.moveTo(0, height);
         for (let x = 0; x <= width; x += 8) {
-          const y = height * (0.48 + wave * 0.09)
-            + Math.sin(x * 0.011 + t * 1.15 + wave * 0.7) * amplitude * (0.55 + wave * 0.18);
+          const y = height * (crestLine + wave * 0.08)
+            + Math.sin(x * 0.011 + t * 1.15 + wave * 0.7) * amplitude * (0.55 + wave * 0.16);
           ctx.lineTo(x, y);
         }
         ctx.lineTo(width, height);
         ctx.closePath();
-        ctx.fillStyle = `rgba(224, 178, 64, ${alpha / 255})`;
+        const warm = running ? "245, 196, 81" : "224, 178, 64";
+        ctx.fillStyle = `rgba(${warm}, ${(alpha - wave * 3) / 255})`;
         ctx.fill();
       }
 
@@ -225,21 +227,17 @@ function drawRateChart(
   const nowLabel = "сейчас";
   ctx.fillText(nowLabel, plotRight - ctx.measureText(nowLabel).width, plotBottom + 16);
 
-  const live = `сейчас ${formatLive(megabitsFromBytes(currentBytes))}`;
-  const peak = `пик ${formatLive(megabitsFromBytes(peakBytes))}`;
+  const live = formatLive(megabitsFromBytes(currentBytes));
   ctx.font = "13px Segoe UI, sans-serif";
   const liveWidth = ctx.measureText(live).width;
-  ctx.font = "12px Segoe UI, sans-serif";
-  const peakWidth = ctx.measureText(peak).width;
-  const labelWidth = Math.max(liveWidth, peakWidth) + 16;
-  ctx.fillStyle = "rgba(5, 11, 27, 0.72)";
-  ctx.fillRect(plotLeft, plotTop + 4, labelWidth, 34);
-  ctx.font = "13px Segoe UI, sans-serif";
-  ctx.fillStyle = "#f8fafc";
-  ctx.fillText(live, plotLeft + 8, plotTop + 18);
-  ctx.font = "12px Segoe UI, sans-serif";
+  const badgeWidth = liveWidth + 22;
+  const badgeX = (plotLeft + plotRight - badgeWidth) / 2;
+  ctx.fillStyle = "rgba(5, 11, 27, 0.78)";
+  ctx.beginPath();
+  ctx.roundRect(badgeX, plotTop + 2, badgeWidth, 24, 12);
+  ctx.fill();
   ctx.fillStyle = "#f5c451";
-  ctx.fillText(peak, plotLeft + 8, plotTop + 33);
+  ctx.fillText(live, badgeX + 11, plotTop + 19);
 
   if (samples.length === 0 || ceilingBytes <= 0) return;
   const visible: Sample[] = [];

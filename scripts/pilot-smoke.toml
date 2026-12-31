@@ -18,7 +18,7 @@ timeout_ms = 10000
 [[step]]
 name = "home status"
 action = "assert-visible"
-target = ".power-status"
+target = ".launch-pill"
 
 [[step]]
 name = "home screenshot"

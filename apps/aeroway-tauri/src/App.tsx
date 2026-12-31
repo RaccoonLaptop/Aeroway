@@ -5,7 +5,6 @@ import {
   Heart,
   Home,
   Layers,
-  Power,
   Pencil,
   Plus,
   Search,
@@ -112,7 +111,9 @@ function formatUptime(secs: number | null | undefined) {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  return [h, m, s].map((part) => String(part).padStart(2, "0")).join(":");
+  const pad = (part: number) => String(part).padStart(2, "0");
+  if (h > 0) return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return `${pad(m)}:${pad(s)}`;
 }
 
 function modeSlot(progress: TestProgress, kind: "standard" | "dpi") {
@@ -266,6 +267,7 @@ export default function App() {
 
   return (
     <div className="app">
+      {snap && <HomeBackdrop snap={snap} active={page === "home"} />}
       <header className="titlebar" data-tauri-drag-region>
         <span className="titlebar-name" data-tauri-drag-region>Aeroway</span>
         <div className="titlebar-actions">
@@ -300,6 +302,17 @@ export default function App() {
             <p>Автор: Niko</p>
           </div>
         </div>
+        <div className={`sidebar-status ${snap?.bypass.running ? "on" : ""}`}>
+          <div className="status-line">
+            <span className={`status-dot ${snap?.bypass.running ? "on" : ""}`} />
+            {snap?.bypass.running ? "Работает" : "Остановлен"}
+          </div>
+          {snap?.bypass.running && (
+            <div className="status-meta">
+              {snap.bypass.strategy_name ?? selectedStrategy?.name ?? "Стратегия"} · {formatUptime(snap.bypass.uptime_secs)}
+            </div>
+          )}
+        </div>
         {NAV.map((item) => {
           const Icon = item.icon;
           return (
@@ -315,13 +328,6 @@ export default function App() {
           );
         })}
         <div className="status-card">
-          <div className="status-line">
-            <span className={`status-dot ${snap?.bypass.running ? "on" : ""}`} />
-            {snap?.bypass.running ? "Работает" : "Отключено"}
-          </div>
-          <div className="status-meta">
-            {snap?.bypass.strategy_name ?? selectedStrategy?.name ?? "Стратегия не выбрана"}
-          </div>
           <div className="status-meta">v{snap?.version ?? "3.0.0"} · winws2</div>
           <div className="status-links">
             {EXTERNAL_LINKS.map((link) => {
@@ -341,7 +347,7 @@ export default function App() {
                     }
                   }}
                 >
-                  <Icon size={15} />
+                  <Icon size={15} fill={link.id === "donate" ? "currentColor" : "none"} />
                 </button>
               );
             })}
@@ -432,21 +438,24 @@ function HomePage(props: {
   const summary = props.selected ? strategySummary(standard, dpi) : "Не тестировалась";
   return (
     <section className="home-layout airy">
-      <HomeBackdrop snap={props.snap} active />
       <div className="home-center">
       <div className="home-hero">
-        <motion.button
-          className={`power-btn ${running ? "on" : ""}`}
+        <button
+          className={`launch-pill ${running ? "on" : ""}`}
           onClick={props.onToggle}
           disabled={props.busy}
-          animate={{ scale: running ? [1, 1.035, 1] : [1, 1.012, 1] }}
-          transition={{ repeat: Infinity, duration: running ? 1.8 : 2.6 }}
         >
-          <Power size={54} strokeWidth={2.2} />
-        </motion.button>
-        <p className="power-status">
-          {running ? `Подключено · ${formatUptime(props.snap.bypass.uptime_secs)}` : "Отключено"}
-        </p>
+          {running ? "■ ОСТАНОВИТЬ" : "▶ ЗАПУСТИТЬ"}
+        </button>
+        <label className="home-autostart">
+          Автозапуск
+          <button
+            className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
+            onClick={() => props.onAutostart(!props.snap.settings.autostart)}
+          >
+            <i />
+          </button>
+        </label>
       </div>
       <article className="card selected-strategy">
         <div>
@@ -464,15 +473,6 @@ function HomePage(props: {
         </div>
       </article>
       <div className="quick-strip">
-        <label>
-          Автозапуск
-          <button
-            className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
-            onClick={() => props.onAutostart(!props.snap.settings.autostart)}
-          >
-            <i />
-          </button>
-        </label>
         <button className="status-chip" onClick={props.onService}>YouTube WS: {props.snap.youtube_ws}</button>
         <button className="status-chip" onClick={props.onService}>Monkey: {props.snap.hide_windivert ? "Вкл" : "Выкл"}</button>
         <button className="status-chip" onClick={props.onService}>Режим: {props.snap.settings.run_as_service ? "Служба" : "Процесс"}</button>

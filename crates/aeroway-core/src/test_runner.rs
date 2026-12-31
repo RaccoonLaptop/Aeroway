@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use futures_util::StreamExt;
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
@@ -22,11 +23,22 @@ pub enum TestMode {
     Custom,
 }
 
+/// Тип проверки целей.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum TestKind {
+    #[default]
+    Standard,
+    Dpi,
+}
+
 /// Запрос на запуск теста.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestRequest {
     pub mode: TestMode,
     pub strategy_ids: Vec<String>,
+    #[serde(default)]
+    pub kind: TestKind,
 }
 
 /// Результат проверки одной цели.
@@ -38,6 +50,14 @@ pub struct TargetCheck {
     pub latency_ms: Option<u64>,
     pub ping_ms: Option<u64>,
     pub detail: String,
+    #[serde(default)]
+    pub http: Option<String>,
+    #[serde(default)]
+    pub tls12: Option<String>,
+    #[serde(default)]
+    pub tls13: Option<String>,
+    #[serde(default)]
+    pub dpi: Option<String>,
 }
 
 /// Итог одной стратегии.
@@ -113,8 +133,14 @@ pub fn sort_results(results: &mut [StrategyTestResult]) {
             })
             .then_with(|| a.strategy_name.cmp(&b.strategy_name))
     });
-    for (index, row) in results.iter_mut().enumerate() {
-        row.rank = if index < 3 { Some((index + 1) as u8) } else { None };
+    let mut ranked = 0u8;
+    for row in results.iter_mut() {
+        if ranked < 3 && row.pass_percent > 0 {
+            ranked += 1;
+            row.rank = Some(ranked);
+        } else {
+            row.rank = None;
+        }
     }
 }
 
@@ -165,6 +191,10 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
                     latency_ms: Some(ms),
                     ping_ms: None,
                     detail: format!("HTTP {}", status.as_u16()),
+                    http: Some(if ok { "OK".into() } else { "ERR".into() }),
+                    tls12: None,
+                    tls13: None,
+                    dpi: None,
                 }
             }
             Err(err) => TargetCheck {
@@ -174,6 +204,10 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
                 latency_ms: Some(started.elapsed().as_millis() as u64),
                 ping_ms: None,
                 detail: sanitize_error(&err.to_string()),
+                http: Some("ERR".into()),
+                tls12: None,
+                tls13: None,
+                dpi: None,
             },
         },
         Err(err) => TargetCheck {
@@ -183,7 +217,88 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
             latency_ms: None,
             ping_ms: None,
             detail: sanitize_error(&err.to_string()),
+            http: Some("ERR".into()),
+            tls12: None,
+            tls13: None,
+            dpi: None,
         },
+    }
+}
+
+async fn check_tls(url: &str, version: reqwest::tls::Version, timeout_dur: Duration) -> String {
+    let client = reqwest::Client::builder()
+        .timeout(timeout_dur)
+        .min_tls_version(version)
+        .max_tls_version(version)
+        .user_agent("AerowayStrategyTest/3.0")
+        .build();
+    match client {
+        Ok(client) => match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() || resp.status().is_redirection() || resp.status().as_u16() == 403 => {
+                "OK".into()
+            }
+            Ok(_) => "ERR".into(),
+            Err(_) => "ERR".into(),
+        },
+        Err(_) => "UNSUP".into(),
+    }
+}
+
+/// DPI-проверка: скачивание больше 20 КБ и детект зависания на 16–20 КБ.
+pub async fn check_dpi(url: &str) -> (bool, String, Option<u64>) {
+    let started = Instant::now();
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .user_agent("AerowayStrategyTest/3.0")
+        .build()
+    {
+        Ok(client) => client,
+        Err(err) => return (false, sanitize_error(&err.to_string()), None),
+    };
+    let response = match client.get(url).send().await {
+        Ok(response) => response,
+        Err(err) => return (false, sanitize_error(&err.to_string()), Some(started.elapsed().as_millis() as u64)),
+    };
+    let mut stream = response.bytes_stream();
+    let mut total = 0usize;
+    loop {
+        match timeout(Duration::from_secs(3), stream.next()).await {
+            Ok(Some(Ok(chunk))) => {
+                total += chunk.len();
+                if total >= 20_480 {
+                    return (true, format!("OK · {total} байт"), Some(started.elapsed().as_millis() as u64));
+                }
+            }
+            Ok(Some(Err(err))) => {
+                let frozen = (12_000..=24_000).contains(&total);
+                let detail = if frozen {
+                    format!("FREEZE · {total} байт")
+                } else {
+                    sanitize_error(&err.to_string())
+                };
+                return (false, detail, Some(started.elapsed().as_millis() as u64));
+            }
+            Ok(None) => {
+                let ok = total >= 20_480;
+                let detail = if ok {
+                    format!("OK · {total} байт")
+                } else if (12_000..=24_000).contains(&total) {
+                    format!("FREEZE · {total} байт")
+                } else {
+                    format!("мало данных · {total} байт")
+                };
+                return (ok, detail, Some(started.elapsed().as_millis() as u64));
+            }
+            Err(_) => {
+                let frozen = total > 0 && total < 20_480;
+                let detail = if frozen {
+                    format!("FREEZE · {total} байт")
+                } else {
+                    "таймаут".into()
+                };
+                return (false, detail, Some(started.elapsed().as_millis() as u64));
+            }
+        }
     }
 }
 
@@ -265,6 +380,7 @@ impl TestController {
         self.progress.lock().running
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         paths: AerowayPaths,
@@ -273,6 +389,7 @@ impl TestController {
         ctx: LaunchContext,
         targets: Vec<TestTarget>,
         restore: Option<(Strategy, LaunchMode)>,
+        kind: TestKind,
     ) -> Result<Vec<StrategyTestResult>> {
         if self.is_running() {
             return Err(AerowayError::TestBusy);
@@ -322,6 +439,10 @@ impl TestController {
                         latency_ms: None,
                         ping_ms: None,
                         detail: "не удалось запустить winws2".into(),
+                        http: None,
+                        tls12: None,
+                        tls13: None,
+                        dpi: None,
                     }],
                 };
                 failed.refresh_metrics();
@@ -330,7 +451,7 @@ impl TestController {
             }
 
             tokio::time::sleep(Duration::from_millis(700)).await;
-            let checks = probe_targets(&targets, &self.cancel).await;
+            let checks = probe_targets(&targets, &self.cancel, kind).await;
             let _ = bypass.stop();
 
             let ok_count = checks.iter().filter(|c| c.ok).count();
@@ -386,7 +507,7 @@ impl TestController {
     }
 }
 
-async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool) -> Vec<TargetCheck> {
+async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool, kind: TestKind) -> Vec<TargetCheck> {
     let mut handles = Vec::new();
     for target in targets {
         if cancel.load(Ordering::SeqCst) {
@@ -396,9 +517,31 @@ async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool) -> Vec<Targe
         handles.push(tokio::spawn(async move {
             let timeout_dur = Duration::from_secs(6);
             if let Some(url) = &target.url {
+                if kind == TestKind::Dpi {
+                    let (ok, detail, latency_ms) = check_dpi(url).await;
+                    let ping_ms = if let Some(host) = &target.ping_host {
+                        tcp_ping(host, Duration::from_secs(3)).await
+                    } else {
+                        None
+                    };
+                    return TargetCheck {
+                        key: target.key.clone(),
+                        group: target.group.clone(),
+                        ok,
+                        latency_ms,
+                        ping_ms,
+                        detail: detail.clone(),
+                        http: None,
+                        tls12: None,
+                        tls13: None,
+                        dpi: Some(detail),
+                    };
+                }
                 let mut check = check_https(url, timeout_dur).await;
                 check.key = target.key.clone();
                 check.group = target.group.clone();
+                check.tls12 = Some(check_tls(url, reqwest::tls::Version::TLS_1_2, timeout_dur).await);
+                check.tls13 = Some(check_tls(url, reqwest::tls::Version::TLS_1_3, timeout_dur).await);
                 if let Some(host) = &target.ping_host {
                     check.ping_ms = tcp_ping(host, Duration::from_secs(3)).await;
                 }
@@ -414,6 +557,10 @@ async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool) -> Vec<Targe
                     detail: ping_ms
                         .map(|ms| format!("{ms} мс"))
                         .unwrap_or_else(|| "нет ответа".into()),
+                    http: Some("UNSUP".into()),
+                    tls12: Some("UNSUP".into()),
+                    tls13: Some("UNSUP".into()),
+                    dpi: None,
                 }
             } else {
                 TargetCheck {
@@ -423,6 +570,10 @@ async fn probe_targets(targets: &[TestTarget], cancel: &AtomicBool) -> Vec<Targe
                     latency_ms: None,
                     ping_ms: None,
                     detail: "пустая цель".into(),
+                    http: None,
+                    tls12: None,
+                    tls13: None,
+                    dpi: None,
                 }
             }
         }));

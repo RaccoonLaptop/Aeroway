@@ -6,6 +6,7 @@ export type Strategy = {
   recommended: boolean;
   personal: boolean;
   editable?: boolean;
+  builtin?: boolean;
   args?: string[];
 };
 
@@ -23,6 +24,10 @@ export type TargetCheck = {
   latency_ms: number | null;
   ping_ms: number | null;
   detail: string;
+  http?: string | null;
+  tls12?: string | null;
+  tls13?: string | null;
+  dpi?: string | null;
 };
 
 export type StrategyTestResult = {
@@ -82,6 +87,19 @@ export type Snapshot = {
 };
 
 export type TestMode = "quick" | "full" | "custom";
+export type TestKind = "standard" | "dpi";
+export type DiagnosticReport = {
+  elevated: boolean;
+  winws2_present: boolean;
+  lists_present: boolean;
+  lua_present: boolean;
+  hide_active: boolean;
+  strategies_present: boolean;
+  notes: string[];
+  lines?: string[];
+  text?: string;
+  bypass: BypassStatus;
+};
 
 let mockStrategies: Strategy[] = [];
 let strategiesLoaded = false;
@@ -93,7 +111,7 @@ async function loadMockStrategies(): Promise<Strategy[]> {
   const response = await fetch("/strategies.json");
   const catalog = (await response.json()) as { strategies: Strategy[] };
   mockStrategies = [...catalog.strategies]
-    .map((strategy) => ({ ...strategy, editable: false }))
+    .map((strategy) => ({ ...strategy, editable: false, builtin: true }))
     .sort((a, b) => {
       if (a.personal !== b.personal) return a.personal ? -1 : 1;
       return a.name.localeCompare(b.name, "ru", { numeric: true });
@@ -165,7 +183,18 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
   switch (cmd) {
     case "snapshot":
+      if (new URLSearchParams(window.location.search).get("details") && mockSnap.test.results.length === 0) {
+        mockInvoke("run_test");
+      }
       return structuredClone(mockSnap) as T;
+    case "select_strategy": {
+      const id = String(args?.strategyId ?? args?.strategy_id ?? "");
+      mockSnap.settings.last_strategy = id;
+      if (mockSnap.bypass.running) {
+        return mockInvoke<T>("start_bypass", { strategyId: id });
+      }
+      return undefined as T;
+    }
     case "start_bypass": {
       const id = String(args?.strategyId ?? args?.strategy_id ?? "general");
       const strategy = mockSnap.strategies.find((s) => s.id === id);
@@ -257,8 +286,45 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
         winws2_present: true,
         lists_present: true,
         lua_present: true,
+        hide_active: false,
+        strategies_present: true,
         notes: ["Проверка в браузере: ядро Tauri недоступно, показан макет."],
+        bypass: mockSnap.bypass,
+        lines: [
+          "✓ Права администратора: есть",
+          "✓ Движок winws2.exe: найден",
+          "✓ Списки доменов: найдены",
+          "✓ Lua-скрипты: найдены",
+          "✓ Драйвер WinDivert: штатный (скрытие Monkey выключено)",
+          "✓ Каталог стратегий: загружен",
+          "○ Обход: остановлен",
+          "! Проверка в браузере: ядро Tauri недоступно, показан макет.",
+        ],
+        text: [
+          "✓ Права администратора: есть",
+          "✓ Движок winws2.exe: найден",
+          "✓ Списки доменов: найдены",
+          "✓ Lua-скрипты: найдены",
+          "✓ Драйвер WinDivert: штатный (скрытие Monkey выключено)",
+          "✓ Каталог стратегий: загружен",
+          "○ Обход: остановлен",
+          "! Проверка в браузере: ядро Tauri недоступно, показан макет.",
+        ].join("\n"),
       } as T;
+    case "validate_strategy": {
+      const name = String(args?.name ?? "").trim();
+      const nextArgs = ((args?.args as string[]) ?? []).map((item) => item.trim()).filter(Boolean);
+      const errors: string[] = [];
+      if (!name) errors.push("укажите название стратегии");
+      if (nextArgs.length === 0) errors.push("добавьте хотя бы один аргумент winws2");
+      return { ok: errors.length === 0, errors } as T;
+    }
+    case "reset_strategy": {
+      const id = String(args?.id ?? "");
+      const source = mockSnap.strategies.find((item) => item.id === id);
+      if (!source) throw new Error("стратегия не найдена");
+      return structuredClone(source) as T;
+    }
     case "test_progress":
       return structuredClone(mockSnap.test) as T;
     case "cancel_test":
@@ -287,11 +353,11 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
             avg_ping_ms: 42,
             rank: 1,
             checks: [
-              { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200" },
-              { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 91, ping_ms: 38, detail: "HTTP 200" },
-              { key: "GoogleMain", group: "Google", ok: true, latency_ms: 70, ping_ms: 30, detail: "HTTP 200" },
-              { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 66, ping_ms: 22, detail: "HTTP 200" },
-              { key: "CloudflareDNS", group: "DNS", ok: true, latency_ms: 18, ping_ms: 18, detail: "18 мс" },
+              { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+              { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 91, ping_ms: 38, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+              { key: "GoogleMain", group: "Google", ok: true, latency_ms: 70, ping_ms: 30, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+              { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 66, ping_ms: 22, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+              { key: "CloudflareDNS", group: "DNS", ok: true, latency_ms: 18, ping_ms: 18, detail: "18 мс", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
             ],
           },
           {
@@ -305,11 +371,11 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
             avg_ping_ms: 55,
             rank: 2,
             checks: [
-              { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200" },
-              { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "timeout" },
-              { key: "GoogleMain", group: "Google", ok: true, latency_ms: 90, ping_ms: 40, detail: "HTTP 200" },
-              { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 80, ping_ms: 28, detail: "HTTP 200" },
-              { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа" },
+              { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+              { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "timeout", http: "ERR", tls12: "ERR", tls13: "ERR" },
+              { key: "GoogleMain", group: "Google", ok: true, latency_ms: 90, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "ERR" },
+              { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 80, ping_ms: 28, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+              { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
             ],
           },
         ],
@@ -330,6 +396,7 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
 export const api = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   start: (strategyId: string) => invoke<BypassStatus>("start_bypass", { strategyId }),
+  selectStrategy: (strategyId: string) => invoke<void>("select_strategy", { strategyId }),
   stop: () => invoke<BypassStatus>("stop_bypass"),
   setYoutubeWs: (mode: string) => invoke<void>("set_youtube_ws", { mode }),
   setHideWinDivert: (hide: boolean) => invoke<void>("set_hide_windivert", { hide }),
@@ -341,16 +408,22 @@ export const api = {
     }),
   readList: (name: string) => invoke<string>("read_list", { name }),
   writeList: (name: string, contents: string) => invoke<void>("write_list", { name, contents }),
-  diagnostics: () => invoke<Record<string, unknown>>("diagnostics"),
+  diagnostics: () => invoke<DiagnosticReport>("diagnostics"),
   saveUserStrategy: (payload: { id?: string | null; name: string; description: string; args: string[] }) =>
     invoke<Strategy>("save_user_strategy", payload),
   duplicateStrategy: (sourceId: string, newName: string) =>
     invoke<Strategy>("duplicate_strategy", { sourceId, newName }),
   deleteUserStrategy: (id: string) => invoke<void>("delete_user_strategy", { id }),
+  resetStrategy: (id: string) => invoke<Strategy>("reset_strategy", { id }),
+  validateStrategy: (name: string, args: string[]) =>
+    invoke<{ ok: boolean; errors: string[] }>("validate_strategy", { name, args }),
+  showMain: () => invoke<void>("show_main"),
+  quitApp: () => invoke<void>("quit_app"),
+  hideTrayMenu: () => invoke<void>("hide_tray_menu"),
   testProgress: () => invoke<TestProgress>("test_progress"),
   cancelTest: () => invoke<void>("cancel_test"),
-  runTest: (mode: TestMode, strategyIds: string[]) =>
-    invoke<TestProgress>("run_test", { request: { mode, strategy_ids: strategyIds } }),
+  runTest: (mode: TestMode, strategyIds: string[], kind: TestKind = "standard") =>
+    invoke<TestProgress>("run_test", { request: { mode, strategy_ids: strategyIds, kind } }),
   checkUpdate: () => invoke<{ version: string; installerUrl: string } | null>("check_update"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
 };

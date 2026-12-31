@@ -1,14 +1,13 @@
 use aeroway_core::bypass::BypassStatus;
 use aeroway_core::diagnostics::DiagnosticReport;
 use aeroway_core::engine::{AppSnapshot, Engine};
-use aeroway_core::strategies::Strategy;
+use aeroway_core::strategies::{Strategy, StrategyValidation};
 use aeroway_core::game_filter::GameFilterState;
 use aeroway_core::test_runner::{TestProgress, TestRequest};
 use aeroway_core::update::UpdateManifest;
 use aeroway_core::youtube_ws::YoutubeWsMode;
 use aeroway_core::admin;
 use std::sync::Arc;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
@@ -31,6 +30,11 @@ fn snapshot(state: tauri::State<Arc<AppState>>) -> Result<AppSnapshot, String> {
 #[tauri::command]
 fn start_bypass(state: tauri::State<Arc<AppState>>, strategy_id: String) -> Result<BypassStatus, String> {
     state.engine.start(&strategy_id).map_err(err_text)
+}
+
+#[tauri::command]
+fn select_strategy(state: tauri::State<Arc<AppState>>, strategy_id: String) -> Result<(), String> {
+    state.engine.select_strategy(&strategy_id).map_err(err_text)
 }
 
 #[tauri::command]
@@ -113,6 +117,38 @@ fn delete_user_strategy(state: tauri::State<Arc<AppState>>, id: String) -> Resul
 }
 
 #[tauri::command]
+fn reset_strategy(state: tauri::State<Arc<AppState>>, id: String) -> Result<Strategy, String> {
+    state.engine.reset_strategy(&id).map_err(err_text)
+}
+
+#[tauri::command]
+fn validate_strategy(
+    state: tauri::State<Arc<AppState>>,
+    name: String,
+    args: Vec<String>,
+) -> StrategyValidation {
+    state.engine.validate_strategy(&name, &args)
+}
+
+#[tauri::command]
+fn show_main(app: tauri::AppHandle) {
+    show_main_window(&app);
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle, state: tauri::State<Arc<AppState>>) {
+    let _ = state.engine.stop();
+    app.exit(0);
+}
+
+#[tauri::command]
+fn hide_tray_menu(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("tray-menu") {
+        let _ = window.hide();
+    }
+}
+
+#[tauri::command]
 fn test_progress(state: tauri::State<Arc<AppState>>) -> TestProgress {
     state.engine.test_progress()
 }
@@ -172,11 +208,39 @@ fn show_main_window(app: &AppHandle) {
     } else {
         "Aeroway"
     };
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(1180.0, 760.0)
         .min_inner_size(980.0, 640.0)
-        .decorations(true)
+        .decorations(true);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone()).unwrap_or_else(|_| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title(title)
+                .inner_size(1180.0, 760.0)
+                .min_inner_size(980.0, 640.0)
+                .decorations(true)
+        });
+    }
+    let _ = builder.build();
+}
+
+fn show_tray_menu(app: &AppHandle, x: f64, y: f64) {
+    if let Some(window) = app.get_webview_window("tray-menu") {
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("index.html?window=tray".into()))
+        .title("Aeroway")
+        .inner_size(280.0, 280.0)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(true)
+        .position(x, y)
         .build();
 }
 
@@ -203,6 +267,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             start_bypass,
+            select_strategy,
             stop_bypass,
             set_youtube_ws,
             set_hide_windivert,
@@ -215,6 +280,11 @@ pub fn run() {
             save_user_strategy,
             duplicate_strategy,
             delete_user_strategy,
+            reset_strategy,
+            validate_strategy,
+            show_main,
+            quit_app,
+            hide_tray_menu,
             test_progress,
             cancel_test,
             run_test,
@@ -222,66 +292,43 @@ pub fn run() {
             open_url
         ])
         .setup(|app| {
-            let toggle = MenuItem::with_id(app, "toggle", "Включить / выключить", true, None::<&str>)?;
-            let open = MenuItem::with_id(app, "open", "Открыть окно", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &toggle,
-                    &open,
-                    &PredefinedMenuItem::separator(app)?,
-                    &quit,
-                ],
-            )?;
-
-            let _tray = TrayIconBuilder::new()
-                .menu(&menu)
+            let mut tray = TrayIconBuilder::new()
                 .tooltip("Aeroway")
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_main_window(app),
-                    "toggle" => {
-                        if let Some(state) = app.try_state::<Arc<AppState>>() {
-                            let snap = state.engine.snapshot().ok();
-                            if let Some(snap) = snap {
-                                if snap.bypass.running {
-                                    let _ = state.engine.stop();
-                                } else {
-                                    let _ = state.engine.start(&snap.settings.last_strategy);
-                                }
-                            }
-                        }
-                    }
-                    "quit" => {
-                        if let Some(state) = app.try_state::<Arc<AppState>>() {
-                            let _ = state.engine.stop();
-                        }
-                        app.exit(0);
-                    }
-                    id if id.starts_with("strategy:") => {
-                        let strategy_id = id.trim_start_matches("strategy:");
-                        if let Some(state) = app.try_state::<Arc<AppState>>() {
-                            let _ = state.engine.start(strategy_id);
-                        }
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
                         ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
+                    } => show_main_window(tray.app_handle()),
+                    TrayIconEvent::Click {
+                        button: MouseButton::Right,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } => {
+                        let (x, y) = match rect.position {
+                            tauri::Position::Physical(pos) => (pos.x as f64, pos.y as f64),
+                            tauri::Position::Logical(pos) => (pos.x, pos.y),
+                        };
+                        show_tray_menu(tray.app_handle(), x, (y - 290.0).max(8.0));
                     }
-                })
-                .build(app)?;
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            let _tray = tray.build(app)?;
 
             show_main_window(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "tray-menu" {
+                if let WindowEvent::Focused(false) = event {
+                    let _ = window.hide();
+                }
+                return;
+            }
             if window.label() != "main" {
                 return;
             }
@@ -290,8 +337,8 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.destroy();
                 }
-                WindowEvent::Focused(false) if window.is_minimized().unwrap_or(false) => {
-                    let _ = window.destroy();
+                WindowEvent::Focused(false) if window.label() == "tray-menu" => {
+                    let _ = window.hide();
                 }
                 _ => {}
             }

@@ -30,6 +30,9 @@ pub struct Strategy {
     /// Пользовательская стратегия из `user_strategies.json`: её можно править и удалять.
     #[serde(default)]
     pub editable: bool,
+    /// Стратегия есть во встроенном `strategies.json`.
+    #[serde(default)]
+    pub builtin: bool,
     #[serde(default = "default_engine")]
     pub engine: String,
     #[serde(default)]
@@ -96,6 +99,7 @@ impl StrategyCatalog {
         let mut catalog = catalog;
         for strategy in &mut catalog.strategies {
             strategy.editable = false;
+            strategy.builtin = true;
         }
         catalog.sort();
         Ok(catalog)
@@ -169,8 +173,10 @@ pub fn merge_catalog(mut builtin: StrategyCatalog, user: Vec<Strategy>) -> Strat
         strategy.personal = true;
         strategy.editable = true;
         if let Some(existing) = builtin.strategies.iter_mut().find(|item| item.id == strategy.id) {
+            strategy.builtin = true;
             *existing = strategy;
         } else {
+            strategy.builtin = false;
             builtin.strategies.push(strategy);
         }
     }
@@ -194,6 +200,103 @@ pub fn validate_strategy_fields(name: &str, args: &[String]) -> Result<()> {
         return Err(AerowayError::msg("стратегия использует устаревший синтаксис winws"));
     }
     Ok(())
+}
+
+const KNOWN_PLACEHOLDERS: [&str; 8] = [
+    "bin",
+    "lists",
+    "lua",
+    "game_filter",
+    "game_filter_tcp",
+    "game_filter_udp",
+    "youtube_ws_options",
+    "youtube_ws_profile",
+];
+
+/// Результат проверки стратегии перед сохранением.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StrategyValidation {
+    pub ok: bool,
+    pub errors: Vec<String>,
+}
+
+/// Проверяет стратегию: синтаксис, плейсхолдеры, кавычки и файлы на диске.
+pub fn validate_strategy(
+    name: &str,
+    args: &[String],
+    bin_dir: &Path,
+    lists_dir: &Path,
+    lua_dir: &Path,
+) -> StrategyValidation {
+    let mut errors = Vec::new();
+    if let Err(err) = validate_strategy_fields(name, args) {
+        errors.push(err.to_string());
+    }
+    for (index, raw) in args.iter().enumerate() {
+        let line = index + 1;
+        let arg = raw.trim();
+        if arg.is_empty() || arg.starts_with('#') || arg.starts_with("::") {
+            continue;
+        }
+        if arg.matches('"').count() % 2 != 0 {
+            errors.push(format!("строка {line}: непарная кавычка"));
+        }
+        for placeholder in placeholders(arg) {
+            if !KNOWN_PLACEHOLDERS.contains(&placeholder.as_str()) {
+                errors.push(format!("строка {line}: неизвестный плейсхолдер {{{placeholder}}}"));
+            }
+        }
+        if let Some(path) = referenced_file(arg, bin_dir, lists_dir, lua_dir) {
+            if !path.exists() {
+                errors.push(format!("строка {line}: файл не найден: {}", path.display()));
+            }
+        }
+    }
+    StrategyValidation {
+        ok: errors.is_empty(),
+        errors,
+    }
+}
+
+fn placeholders(arg: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = arg;
+    while let Some(start) = rest.find('{') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('}') else {
+            break;
+        };
+        out.push(after[..end].to_string());
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+fn referenced_file(
+    arg: &str,
+    bin_dir: &Path,
+    lists_dir: &Path,
+    lua_dir: &Path,
+) -> Option<PathBuf> {
+    let value = arg.split_once('=').map(|(_, right)| right).unwrap_or(arg);
+    let value = value.trim().trim_start_matches('@');
+    let mapped = value
+        .replace("{bin}", &bin_dir.display().to_string())
+        .replace("{lists}", &lists_dir.display().to_string())
+        .replace("{lua}", &lua_dir.display().to_string());
+    let looks_like_file = arg.contains("--lua-init=")
+        || arg.contains("--hostlist=")
+        || arg.contains("--ipset=")
+        || arg.contains("--ipset-exclude=")
+        || arg.contains("--hostlist-exclude=")
+        || mapped.ends_with(".lua")
+        || mapped.ends_with(".txt")
+        || mapped.ends_with(".bin");
+    if looks_like_file && (mapped.contains('/') || mapped.contains('\\')) {
+        Some(PathBuf::from(mapped))
+    } else {
+        None
+    }
 }
 
 /// Убирает пустые строки аргументов.

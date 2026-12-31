@@ -14,7 +14,7 @@ import {
   Shield,
   TestTube2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   api,
   type Snapshot,
@@ -99,7 +99,7 @@ function formatUptime(secs: number | null | undefined) {
 function badgeText(strategy: Strategy, result?: StrategyTestResult) {
   if (result) {
     const ping = result.avg_ping_ms != null ? ` · ${result.avg_ping_ms} мс` : "";
-    if (result.rank && result.rank <= 3) {
+    if (result.rank && result.rank <= 3 && result.pass_percent > 0) {
       return `Топ ${result.rank} · ${result.pass_percent}%`;
     }
     return `${result.pass_percent}%${ping}`;
@@ -135,7 +135,7 @@ export default function App() {
   const refresh = async () => {
     const next = await api.snapshot();
     setSnap(next);
-    setSelected((cur) => cur || next.settings.last_strategy);
+    setSelected(next.settings.last_strategy || "niko-alt11");
   };
 
   useEffect(() => {
@@ -244,8 +244,9 @@ export default function App() {
                 activeId={snap.bypass.strategy_id}
                 onSelect={setSelected}
                 onApply={async (id) => {
-                  await api.start(id);
-                  toast("Стратегия применена");
+                  await api.selectStrategy(id);
+                  setSelected(id);
+                  toast(snap.bypass.running ? "Стратегия переключена" : "Стратегия выбрана");
                   await refresh();
                 }}
                 onRefresh={refresh}
@@ -345,6 +346,64 @@ const NEW_STRATEGY_ARGS = [
 const PLACEHOLDER_HINT =
   "Плейсхолдеры: {bin}, {lists}, {lua}, {game_filter_tcp}, {game_filter_udp}, {youtube_ws_options}, {youtube_ws_profile}";
 
+function highlightWinws(text: string) {
+  const token = /(--new\b)|(--[a-z0-9-]+)|(\{[a-z0-9_]+\})|("[^"]*")|(\b\d+(?:-\d+)?\b)/g;
+  return text.split("\n").map((line, lineIndex) => {
+    if (/^\s*(#|::)/.test(line)) {
+      return (
+        <span key={lineIndex} className="tok-comment">
+          {line}
+          {"\n"}
+        </span>
+      );
+    }
+    const parts: { text: string; cls?: string }[] = [];
+    let last = 0;
+    for (const match of line.matchAll(token)) {
+      const index = match.index ?? 0;
+      if (index > last) parts.push({ text: line.slice(last, index) });
+      const value = match[0];
+      const cls = value === "--new" ? "tok-new" : value.startsWith("--") ? "tok-flag" : value.startsWith("{") ? "tok-place" : "tok-value";
+      parts.push({ text: value, cls });
+      last = index + value.length;
+    }
+    if (last < line.length) parts.push({ text: line.slice(last) });
+    return (
+      <span key={lineIndex}>
+        {parts.map((part, partIndex) => (
+          <span key={partIndex} className={part.cls}>
+            {part.text}
+          </span>
+        ))}
+        {"\n"}
+      </span>
+    );
+  });
+}
+
+function SyntaxEditor(props: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="syntax-wrap">
+      <pre className="syntax-highlight" aria-hidden="true">
+        {highlightWinws(props.value)}
+      </pre>
+      <textarea
+        className="mono strategy-args syntax-input"
+        value={props.value}
+        spellCheck={false}
+        onChange={(e) => props.onChange(e.target.value)}
+        onScroll={(e) => {
+          const pre = e.currentTarget.previousElementSibling;
+          if (pre) {
+            pre.scrollTop = e.currentTarget.scrollTop;
+            pre.scrollLeft = e.currentTarget.scrollLeft;
+          }
+        }}
+      />
+    </div>
+  );
+}
+
 type EditorState = {
   mode: "create" | "edit" | "view";
   id: string | null;
@@ -390,7 +449,7 @@ function StrategiesPage(props: {
   const openStrategy = (strategy: Strategy) => {
     setConfirmDelete(false);
     setEditor({
-      mode: strategy.editable ? "edit" : "view",
+      mode: "edit",
       id: strategy.id,
       name: strategy.name,
       description: strategy.description,
@@ -409,9 +468,28 @@ function StrategiesPage(props: {
     if (strategy) openStrategy(strategy);
   }, [props.strategies]);
 
+  const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
+
+  useEffect(() => {
+    if (!editor) return;
+    void api.validateStrategy(editor.name, editor.argsText.split("\n")).then(setValidation).catch(() => undefined);
+  }, [editor?.id, editor?.argsText, editor?.name]);
+
+  const checkEditor = async () => {
+    if (!editor) return;
+    const report = await api.validateStrategy(editor.name, editor.argsText.split("\n"));
+    setValidation(report);
+    return report;
+  };
+
   const saveEditor = async () => {
     if (!editor || editor.mode === "view") return;
     try {
+      const report = await checkEditor();
+      if (report && !report.ok) {
+        props.toast("Стратегия не сохранена: есть ошибки");
+        return;
+      }
       await api.saveUserStrategy({
         id: editor.mode === "edit" ? editor.id : null,
         name: editor.name,
@@ -421,24 +499,6 @@ function StrategiesPage(props: {
       props.toast("Стратегия сохранена");
       setEditor(null);
       await props.onRefresh();
-    } catch (err) {
-      props.toast(String(err));
-    }
-  };
-
-  const copyAsPersonal = async () => {
-    if (!editor?.id) return;
-    try {
-      const copy = await api.duplicateStrategy(editor.id, `${editor.name} (копия)`);
-      props.toast("Создана личная копия");
-      await props.onRefresh();
-      setEditor({
-        mode: "edit",
-        id: copy.id,
-        name: copy.name,
-        description: copy.description,
-        argsText: (copy.args ?? []).join("\n"),
-      });
     } catch (err) {
       props.toast(String(err));
     }
@@ -492,14 +552,18 @@ function StrategiesPage(props: {
         <div className="grid strategy-grid">
           {visible.map((strategy) => {
             const result = resultFor(props.results, strategy.id);
+            const chosen = props.selected === strategy.id;
             return (
               <article
                 key={strategy.id}
-                className={`card ${props.activeId === strategy.id || props.selected === strategy.id ? "active-card" : ""}`}
+                className={`card ${props.activeId === strategy.id || chosen ? "active-card" : ""}`}
               >
                 <div className="row">
                   <strong>{strategy.name}</strong>
-                  <Badge strategy={strategy} result={result} />
+                  <div className="badge-row">
+                    {chosen && <span className="pill personal">Выбрана</span>}
+                    <Badge strategy={strategy} result={result} />
+                  </div>
                 </div>
                 <p className="muted">{strategy.description}</p>
                 <div className="row">
@@ -511,13 +575,13 @@ function StrategiesPage(props: {
                   <div className="card-actions">
                     <button
                       className="icon-btn"
-                      title={strategy.editable ? "Редактор" : "Просмотр"}
+                      title="Редактор"
                       onClick={() => openStrategy(strategy)}
                     >
                       <Pencil size={16} />
                     </button>
                     <button className="btn" onClick={() => props.onApply(strategy.id)}>
-                      Применить
+                      Выбрать
                     </button>
                   </div>
                 </div>
@@ -543,7 +607,7 @@ function StrategiesPage(props: {
               transition={{ duration: 0.18 }}
               onClick={(event) => event.stopPropagation()}
             >
-              <h3>{editor.mode === "create" ? "Новая стратегия" : editor.mode === "edit" ? "Редактор стратегии" : "Просмотр стратегии"}</h3>
+              <h3>{editor.mode === "create" ? "Новая стратегия" : "Редактор стратегии"}</h3>
               <label>
                 Название
                 <input
@@ -562,25 +626,48 @@ function StrategiesPage(props: {
               </label>
               <label>
                 Аргументы winws2
-                <textarea
-                  className="mono strategy-args"
+                <SyntaxEditor
                   value={editor.argsText}
-                  disabled={editor.mode === "view"}
-                  onChange={(e) => setEditor({ ...editor, argsText: e.target.value })}
+                  onChange={(value) => {
+                    setEditor({ ...editor, argsText: value });
+                    setValidation(null);
+                  }}
                 />
               </label>
               <p className="muted placeholder-hint">{PLACEHOLDER_HINT}</p>
+              {validation && (
+                <div className={`validate-box ${validation.ok ? "ok" : "fail"}`}>
+                  {validation.ok ? "Стратегия валидна" : validation.errors.join("\n")}
+                </div>
+              )}
               <div className="editor-actions">
-                {editor.mode === "view" ? (
-                  <button className="btn" onClick={() => void copyAsPersonal()}>
-                    Скопировать как личную
-                  </button>
-                ) : (
-                  <button className="btn" onClick={() => void saveEditor()}>
-                    Сохранить
+                <button className="btn secondary" onClick={() => void checkEditor()}>
+                  Проверить
+                </button>
+                <button className="btn" onClick={() => void saveEditor()}>
+                  Сохранить
+                </button>
+                {editor.mode === "edit" && props.strategies.find((item) => item.id === editor.id)?.builtin && (
+                  <button
+                    className="btn secondary"
+                    onClick={async () => {
+                      if (!editor.id) return;
+                      const restored = await api.resetStrategy(editor.id);
+                      props.toast("Стратегия сброшена к стандартной");
+                      await props.onRefresh();
+                      setEditor({
+                        mode: "edit",
+                        id: restored.id,
+                        name: restored.name,
+                        description: restored.description,
+                        argsText: (restored.args ?? []).join("\n"),
+                      });
+                    }}
+                  >
+                    Сбросить к стандартной
                   </button>
                 )}
-                {editor.mode === "edit" && (
+                {editor.mode === "edit" && !props.strategies.find((item) => item.id === editor.id)?.builtin && (
                   <button className="btn danger" onClick={() => void deleteEditor()}>
                     {confirmDelete ? "Точно удалить?" : "Удалить"}
                   </button>
@@ -597,6 +684,13 @@ function StrategiesPage(props: {
   );
 }
 
+function statusClass(value?: string | null) {
+  if (!value) return "";
+  if (value.startsWith("OK")) return "ok-text";
+  if (value === "UNSUP") return "muted";
+  return "fail-text";
+}
+
 function serviceState(checks: StrategyTestResult["checks"], group: string) {
   const items = checks.filter((check) => check.group === group);
   if (items.length === 0) return null;
@@ -610,6 +704,8 @@ function TestPage(props: {
   toast: (text: string) => void;
 }) {
   const [mode, setMode] = useState<TestMode>("quick");
+  const [kind, setKind] = useState<"standard" | "dpi">("standard");
+  const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("details"));
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const percent = props.progress.total ? Math.round((props.progress.current_index / props.progress.total) * 100) : 0;
@@ -625,7 +721,7 @@ function TestPage(props: {
       return;
     }
     props.toast("Тест запущен");
-    await api.runTest(mode, mode === "custom" ? picked : []);
+    await api.runTest(mode, mode === "custom" ? picked : [], kind);
     await props.onRefresh();
   };
 
@@ -634,6 +730,14 @@ function TestPage(props: {
       <h2 className="page-title">Тест стратегий</h2>
       <p className="page-sub">Прямые HTTPS/TLS-проверки и ping без PowerShell и bat-файлов.</p>
       <div className="test-toolbar">
+        <div className="segment">
+          <button className={kind === "standard" ? "on" : ""} onClick={() => setKind("standard")}>
+            Стандартный
+          </button>
+          <button className={kind === "dpi" ? "on" : ""} onClick={() => setKind("dpi")}>
+            DPI 16–20 КБ
+          </button>
+        </div>
         <div className="segment">
           <button className={mode === "quick" ? "on" : ""} onClick={() => setMode("quick")}>
             Быстрый
@@ -731,8 +835,9 @@ function TestPage(props: {
             </thead>
             <tbody>
               {props.progress.results.map((row) => (
-                <tr key={row.strategy_id}>
-                  <td>{row.rank && row.rank <= 3 ? <span className="pill top">Топ {row.rank}</span> : "—"}</td>
+                <Fragment key={row.strategy_id}>
+                <tr className="result-row" onClick={() => setOpenId((cur) => (cur === row.strategy_id ? null : row.strategy_id))}>
+                  <td>{row.rank && row.rank <= 3 && row.pass_percent > 0 ? <span className="pill top">Топ {row.rank}</span> : "—"}</td>
                   <td>{row.strategy_name}</td>
                   <td>
                     <div className="pass-cell">
@@ -758,15 +863,48 @@ function TestPage(props: {
                   <td>
                     <button
                       className="btn"
-                      onClick={async () => {
-                        await api.start(row.strategy_id);
-                        props.toast(`Применена ${row.strategy_name}`);
+                      onClick={async (event) => {
+                        event.stopPropagation();
+                        await api.selectStrategy(row.strategy_id);
+                        props.toast(`Выбрана ${row.strategy_name}`);
+                        await props.onRefresh();
                       }}
                     >
                       Применить
                     </button>
                   </td>
                 </tr>
+                {openId === row.strategy_id && (
+                  <tr className="detail-row">
+                    <td colSpan={6}>
+                      <table className="detail-table">
+                        <thead>
+                          <tr>
+                            <th>Цель</th>
+                            <th>HTTP</th>
+                            <th>TLS 1.2</th>
+                            <th>TLS 1.3</th>
+                            <th>DPI</th>
+                            <th>Ping</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {row.checks.map((check) => (
+                            <tr key={check.key}>
+                              <td>{check.key}</td>
+                              <td className={statusClass(check.http)}>{check.http ?? "—"}</td>
+                              <td className={statusClass(check.tls12)}>{check.tls12 ?? "—"}</td>
+                              <td className={statusClass(check.tls13)}>{check.tls13 ?? "—"}</td>
+                              <td className={statusClass(check.dpi)}>{check.dpi ?? "—"}</td>
+                              <td>{check.ping_ms != null ? `${check.ping_ms} мс` : "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -835,8 +973,11 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
 
 function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onRefresh: () => Promise<void> }) {
   const [diag, setDiag] = useState<string>("");
+  useEffect(() => {
+    api.diagnostics().then((report) => setDiag(report.text || (report.lines ?? []).join("\n"))).catch(() => undefined);
+  }, []);
   return (
-    <section className="fill-page service-page">
+    <section className="fill-page service-page compact-page">
       <h2 className="page-title">Сервис</h2>
       <p className="page-sub">Системные параметры обхода, служба Windows и диагностика.</p>
       <div className="service-grid">
@@ -868,6 +1009,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
               <h3>Скрыть WinDivert от античита</h3>
               <p className="muted">Служба Monkey из пакета bol-van. По умолчанию выключено.</p>
             </div>
+            <div className="status-switch">
             <span className={`pill ${props.snap.hide_windivert ? "personal" : ""}`}>
               {props.snap.hide_windivert ? "Вкл" : "Выкл"}
             </span>
@@ -881,6 +1023,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             >
               <i />
             </button>
+            </div>
           </div>
         </article>
         <article className="card game-filter-card">
@@ -918,6 +1061,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
               <h3>Служба Windows</h3>
               <p className="muted">Запускать winws2 как службу zapret вместо обычного процесса.</p>
             </div>
+            <div className="status-switch">
             <span className={`pill ${props.snap.settings.run_as_service ? "personal" : ""}`}>
               {props.snap.settings.run_as_service ? "Вкл" : "Выкл"}
             </span>
@@ -934,6 +1078,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
             >
               <i />
             </button>
+            </div>
           </div>
         </article>
         <article className="card diag-card">
@@ -944,7 +1089,7 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
               className="btn secondary"
               onClick={async () => {
                 const report = await api.diagnostics();
-                setDiag(JSON.stringify(report, null, 2));
+                setDiag(report.text || (report.lines ?? []).join("\n"));
                 props.toast("Диагностика завершена");
               }}
             >
@@ -975,13 +1120,17 @@ function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onR
 function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; onRefresh: () => Promise<void> }) {
   const [updateText, setUpdateText] = useState("Проверка ещё не запускалась.");
   return (
-    <section className="fill-page">
+    <section className="fill-page compact-page">
       <h2 className="page-title">Настройки</h2>
       <p className="page-sub">Обновления, автозапуск и сведения о программе.</p>
       <div className="settings-grid">
         <article className="card">
           <div className="row">
             <h3>Автозапуск с Windows</h3>
+            <div className="status-switch">
+            <span className={`pill ${props.snap.settings.autostart ? "personal" : ""}`}>
+              {props.snap.settings.autostart ? "Вкл" : "Выкл"}
+            </span>
             <button
               className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
               onClick={async () => {
@@ -991,14 +1140,15 @@ function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; on
             >
               <i />
             </button>
+            </div>
           </div>
           <p className="muted">Запускать Aeroway вместе с Windows.</p>
         </article>
         <article className="card">
           <h3>Сворачивание в трей</h3>
           <p className="muted">
-            При закрытии или сворачивании окно выгружается, в фоне остаётся лёгкий процесс. Клик по значку в трее снова
-            открывает интерфейс.
+            Кнопка «Свернуть» убирает окно в панель задач. Кнопка «Закрыть» прячет Aeroway в трей и выгружает интерфейс.
+            Клик по значку в трее снова открывает окно.
           </p>
         </article>
         <article className="card">

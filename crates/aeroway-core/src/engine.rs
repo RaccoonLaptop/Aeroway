@@ -10,7 +10,7 @@ use crate::paths::AerowayPaths;
 use crate::settings::AppSettings;
 use crate::strategies::{
     allocate_strategy_id, clean_args, load_user_strategies, save_user_strategies,
-    validate_strategy_fields, LaunchContext, Strategy, StrategyCatalog,
+    LaunchContext, Strategy, StrategyCatalog,
 };
 use crate::targets::{self, TestTarget};
 use crate::test_runner::{self, TestController, TestMode, TestProgress, TestRequest};
@@ -119,6 +119,20 @@ impl Engine {
             net,
             test: self.tests.progress(),
         })
+    }
+
+    /// Сохраняет выбранную стратегию. Если обход уже работает, переключает его.
+    pub fn select_strategy(&self, strategy_id: &str) -> Result<()> {
+        {
+            let mut inner = self.inner.lock();
+            inner.catalog.get(strategy_id)?;
+            inner.settings.last_strategy = strategy_id.to_string();
+            inner.settings.save(&inner.paths.settings_json)?;
+        }
+        if self.bypass.status().running {
+            self.start(strategy_id)?;
+        }
+        Ok(())
     }
 
     pub fn start(&self, strategy_id: &str) -> Result<BypassStatus> {
@@ -275,6 +289,7 @@ impl Engine {
                 ctx,
                 targets,
                 restore,
+                request.kind,
             )
             .await?;
         let progress = self.tests.progress();
@@ -313,8 +328,18 @@ impl Engine {
         description: String,
         args: Vec<String>,
     ) -> Result<Strategy> {
-        validate_strategy_fields(&name, &args)?;
         let args = clean_args(&args);
+        let inner_paths = self.inner.lock().paths.clone();
+        let report = crate::strategies::validate_strategy(
+            &name,
+            &args,
+            &inner_paths.bin_dir,
+            &inner_paths.lists_dir,
+            &inner_paths.lua_dir,
+        );
+        if !report.ok {
+            return Err(AerowayError::msg(report.errors.join("; ")));
+        }
         let mut inner = self.inner.lock();
         let mut user = load_user_strategies(&inner.paths.user_strategies_json)?;
         let builtin = StrategyCatalog::load(&inner.paths.strategies_json)?;
@@ -351,6 +376,7 @@ impl Engine {
             recommended: false,
             personal: true,
             editable: true,
+            builtin: builtin.strategies.iter().any(|item| item.id == strategy_id),
             engine: "winws2".into(),
             source: "user".into(),
             args,
@@ -376,6 +402,25 @@ impl Engine {
             new_name.trim().to_string()
         };
         self.save_user_strategy(None, name, source.description, source.args)
+    }
+
+    /// Проверяет стратегию и возвращает список ошибок.
+    pub fn validate_strategy(&self, name: &str, args: &[String]) -> crate::strategies::StrategyValidation {
+        let inner = self.inner.lock();
+        crate::strategies::validate_strategy(
+            name,
+            args,
+            &inner.paths.bin_dir,
+            &inner.paths.lists_dir,
+            &inner.paths.lua_dir,
+        )
+    }
+
+    /// Сбрасывает переопределение встроенной стратегии к стандартным аргументам.
+    pub fn reset_strategy(&self, id: &str) -> Result<Strategy> {
+        self.delete_user_strategy(id)?;
+        let inner = self.inner.lock();
+        inner.catalog.get(id).cloned()
     }
 
     /// Удаляет пользовательскую стратегию или снимает переопределение встроенной.

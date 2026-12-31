@@ -252,6 +252,21 @@ fn sort_best_results_first() {
     assert_eq!(results[1].strategy_id, "a");
     assert_eq!(results[1].pass_percent, 100);
     assert_eq!(results[2].rank, Some(3));
+    let mut zero = vec![StrategyTestResult {
+        strategy_id: "zero".into(),
+        strategy_name: "zero".into(),
+        score: 0,
+        ok_count: 0,
+        fail_count: 4,
+        avg_latency_ms: None,
+        pass_percent: 0,
+        avg_ping_ms: None,
+        rank: None,
+        checks: vec![],
+    }];
+    sort_results(&mut zero);
+    assert_eq!(zero[0].pass_percent, 0);
+    assert_eq!(zero[0].rank, None);
     assert_eq!(aeroway_core::test_runner::pass_percent(4, 5), 80);
     assert!(score_result(4, 0, Some(40)) > score_result(1, 3, Some(80)));
 }
@@ -288,6 +303,10 @@ fn cancel_flag_and_score_helpers() {
         latency_ms: Some(12),
         ping_ms: Some(10),
         detail: "HTTP 200".into(),
+        http: Some("OK".into()),
+        tls12: Some("OK".into()),
+        tls13: Some("OK".into()),
+        dpi: None,
     };
     assert!(check.ok);
     assert_eq!(score_result(0, 4, None) < 0, true);
@@ -314,6 +333,7 @@ async fn test_controller_cancel_stops_run() {
                     ctx,
                     aeroway_core::targets::quick_targets(),
                     None,
+                    aeroway_core::test_runner::TestKind::Standard,
                 )
                 .await
         }
@@ -340,6 +360,7 @@ async fn test_empty_strategy_list_finishes() {
             ctx(YoutubeWsMode::Disabled),
             vec![],
             None,
+            aeroway_core::test_runner::TestKind::Standard,
         )
         .await
         .unwrap();
@@ -406,6 +427,7 @@ fn merge_keeps_builtin_and_adds_user_override() {
         recommended: false,
         personal: true,
         editable: true,
+        builtin: true,
         engine: "winws2".into(),
         source: "user".into(),
         args: vec!["--new".into(), "{youtube_ws_options}".into()],
@@ -417,6 +439,7 @@ fn merge_keeps_builtin_and_adds_user_override() {
         recommended: false,
         personal: false,
         editable: false,
+        builtin: false,
         engine: "winws2".into(),
         source: "user".into(),
         args: vec!["--new".into()],

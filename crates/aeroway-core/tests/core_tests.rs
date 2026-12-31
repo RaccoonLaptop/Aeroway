@@ -726,7 +726,12 @@ fn save_rejects_strategy_when_winws2_reports_bad_args() {
     let (_dir, paths) = isolated_paths();
     let engine = Engine::load_from(paths.clone()).unwrap();
     let err = engine
-        .save_user_strategy(None, "Сломанная".into(), "".into(), vec!["--templat=h".into()])
+        .save_user_strategy(
+            None,
+            "Сломанная".into(),
+            "".into(),
+            vec!["--wf-tcp-out=443".into(), "--templat=h".into()],
+        )
         .unwrap_err();
     assert!(err.to_string().contains("template 'h' not found"), "{err}");
     assert!(load_user_strategies(&paths.user_strategies_json).unwrap().is_empty());
@@ -834,7 +839,11 @@ fn save_update_duplicate_and_delete_user_strategy() {
             None,
             "Домашняя".into(),
             "проверка".into(),
-            vec!["--new".into(), "{youtube_ws_options}".into()],
+            vec![
+                "--wf-tcp-out=443".into(),
+                "--lua-desync=fake".into(),
+                "{youtube_ws_options}".into(),
+            ],
         )
         .unwrap();
     assert!(created.editable);
@@ -847,7 +856,7 @@ fn save_update_duplicate_and_delete_user_strategy() {
             Some(created.id.clone()),
             "Домашняя 2".into(),
             "обновлено".into(),
-            vec!["--new".into(), "--wf-tcp-out=443".into()],
+            vec!["--wf-tcp-out=443".into(), "--lua-desync=fake".into()],
         )
         .unwrap();
     assert_eq!(updated.name, "Домашняя 2");
@@ -872,7 +881,12 @@ fn deleting_selected_user_strategy_falls_back_to_niko() {
     let (_dir, paths) = isolated_paths();
     let engine = Engine::load_from(paths.clone()).unwrap();
     let created = engine
-        .save_user_strategy(None, "Временная".into(), "".into(), vec!["--new".into()])
+        .save_user_strategy(
+            None,
+            "Временная".into(),
+            "".into(),
+            vec!["--wf-tcp-out=443".into(), "--lua-desync=fake".into()],
+        )
         .unwrap();
     let mut settings = aeroway_core::settings::AppSettings::load(&paths.settings_json);
     settings.last_strategy = created.id.clone();

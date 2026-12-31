@@ -3,6 +3,17 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Путь для аргументов `winws2.exe`.
+///
+/// Cygwin-сборка считает `\` escape-символом, а `canonicalize()` на Windows
+/// добавляет префикс `\\?\`. Оба варианта ломают путь вида
+/// `\\?\D:\...\lua\wssize-compensate.lua`.
+pub fn winws_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text.as_str());
+    text.replace('\\', "/")
+}
+
 /// Раскладка файлов Aeroway на диске.
 #[derive(Debug, Clone)]
 pub struct AerowayPaths {
@@ -239,8 +250,17 @@ fn write_if_missing(path: &Path, contents: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_data_layout;
+    use super::{resolve_data_layout, winws_path};
     use std::path::Path;
+
+    #[test]
+    fn winws_path_strips_verbatim_prefix_and_backslashes() {
+        let path = Path::new(r"\\?\D:\a\Aeroway\Aeroway\packaging\zapret\lua\wssize-compensate.lua");
+        assert_eq!(
+            winws_path(path),
+            "D:/a/Aeroway/Aeroway/packaging/zapret/lua/wssize-compensate.lua"
+        );
+    }
 
     #[test]
     fn production_keeps_global_aeroway_data_dir() {

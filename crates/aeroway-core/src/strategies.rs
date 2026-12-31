@@ -403,9 +403,9 @@ pub fn expand_args(strategy: &Strategy, ctx: &LaunchContext) -> Vec<String> {
 
 fn substitute(value: &str, ctx: &LaunchContext) -> String {
     value
-        .replace("{bin}", &ctx.bin_dir.display().to_string())
-        .replace("{lists}", &ctx.lists_dir.display().to_string())
-        .replace("{lua}", &ctx.lua_dir.display().to_string())
+        .replace("{bin}", &crate::paths::winws_path(&ctx.bin_dir))
+        .replace("{lists}", &crate::paths::winws_path(&ctx.lists_dir))
+        .replace("{lua}", &crate::paths::winws_path(&ctx.lua_dir))
         .replace("{game_filter_tcp}", ctx.game_filter.resolved_tcp())
         .replace("{game_filter_udp}", ctx.game_filter.resolved_udp())
         .replace(

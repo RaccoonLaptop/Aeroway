@@ -63,8 +63,8 @@ impl YoutubeWsExpansion {
         let mut options = vec![
             "--wf-tcp-empty=1".into(),
             "--ipcache-hostname=1".into(),
-            format!("--lua-init=@{}", compensate.display()),
-            format!("--lua-init=@{}", retry.display()),
+            format!("--lua-init=@{}", crate::paths::winws_path(&compensate)),
+            format!("--lua-init=@{}", crate::paths::winws_path(&retry)),
         ];
         if mode == YoutubeWsMode::WsFake {
             options.push("--blob=gz:0x00000000".into());

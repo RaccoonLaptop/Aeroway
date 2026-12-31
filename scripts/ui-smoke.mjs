@@ -180,6 +180,9 @@ async function main() {
           if (!strategyCard || strategyCard.width > 408) {
             throw new Error("карточка выбранной стратегии шире 400px");
           }
+          if (strategyCard.height > 110) {
+            throw new Error("карточка выбранной стратегии слишком высокая");
+          }
           if (!(await page.locator(".titlebar .titlebar-logs").count())) {
             throw new Error("кнопка Логи не стоит в верхней панели");
           }

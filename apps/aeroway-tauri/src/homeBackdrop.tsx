@@ -202,7 +202,7 @@ function drawRateChart(
     peakBytes = Math.max(peakBytes, sample.bytes_per_second);
   }
   const targetCeiling = ceilingMegabits(megabitsFromBytes(peakBytes));
-  const ease = animate ? 1 - Math.exp(-dt * 7) : 1;
+  const ease = animate ? 1 - Math.exp(-dt * 20) : 1;
   chart.liveBytes += (currentBytes - chart.liveBytes) * ease;
   chart.ceiling += (targetCeiling - chart.ceiling) * ease;
   const ceilingBytes = Math.max(0.001, chart.ceiling) * 1_000_000 / 8;
@@ -303,10 +303,13 @@ function traceSmoothCurve(
     const p1 = points[index];
     const p2 = points[index + 1];
     const p3 = points[index + 2] ?? p2;
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+    const lever = 18;
+    const lo = Math.min(p1.y, p2.y);
+    const hi = Math.max(p1.y, p2.y);
+    const cp1x = p1.x + (p2.x - p0.x) / lever;
+    const cp1y = clampY(Math.min(hi, Math.max(lo, p1.y + (p2.y - p0.y) / lever)));
+    const cp2x = p2.x - (p3.x - p1.x) / lever;
+    const cp2y = clampY(Math.min(hi, Math.max(lo, p2.y - (p3.y - p1.y) / lever)));
     ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, clampY(p2.y));
   }
 }

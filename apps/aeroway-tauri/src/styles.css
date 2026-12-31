@@ -331,12 +331,21 @@ button { cursor: pointer; }
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   max-width: 400px;
   width: 100%;
   margin: 0 auto;
+  padding: 12px 16px;
+  min-height: 0;
 }
-.selected-strategy .row.start { justify-content: flex-start; margin: 6px 0; }
+.selected-strategy > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.selected-strategy .row.start { justify-content: flex-start; margin: 0; gap: 8px; }
+.selected-strategy p { margin: 0; }
 .quick-strip {
   display: flex;
   justify-content: center;

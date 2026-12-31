@@ -530,7 +530,7 @@ fn vpn_check(services: &[ServiceInfo]) -> DiagnosticCheck {
 
 #[cfg(windows)]
 fn foreign_bypass_check(paths: &AerowayPaths, bypass: &BypassStatus, services: &[ServiceInfo]) -> DiagnosticCheck {
-    let names = ["GoodbyeDPI", "discordfix_zapret", "winws1", "winws2", "WinDivert", "WinDivert14", "zapret"];
+    let names = ["GoodbyeDPI", "discordfix_zapret", "winws1", "winws2", "zapret"];
     let mut found = Vec::new();
     for name in names {
         if let Some(service) = services.iter().find(|item| item.name.eq_ignore_ascii_case(name)) {
@@ -593,8 +593,8 @@ fn hosts_check() -> DiagnosticCheck {
         .unwrap_or_else(|_| Path::new(r"C:\Windows\System32\drivers\etc\hosts").to_path_buf());
     match crate::service_tools::read_hosts_file(&path) {
         Ok(file) => {
-            let hits = hosts_conflicts(&file.text);
-            let youtube = hits.iter().any(|item| item == "youtube" || item == "youtu.be");
+            let hits = crate::service_tools::hosts_conflicts(&file.text);
+            let youtube = hits.iter().any(|item| item == "youtube.com" || item == "youtu.be");
             if hits.is_empty() {
                 check("hosts", "Файл hosts", CheckStatus::Ok, "нет записей youtube.com и youtu.be", None)
             } else if youtube {
@@ -652,22 +652,9 @@ fn process_conflict_check(bypass: &BypassStatus, processes: &[String]) -> Diagno
     }
 }
 
-/// Ищет в hosts записи discord/youtube/googlevideo.
+/// Ищет в hosts записи discord/youtube/googlevideo вне блока Flowseal.
 pub fn hosts_conflicts(text: &str) -> Vec<String> {
-    let mut hits = Vec::new();
-    for raw in text.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        let lower = line.to_ascii_lowercase();
-        for needle in ["discord", "youtube", "youtu.be", "googlevideo"] {
-            if lower.contains(needle) && !hits.iter().any(|item| item == needle) {
-                hits.push(needle.to_string());
-            }
-        }
-    }
-    hits
+    crate::service_tools::hosts_conflicts(text)
 }
 
 #[cfg(windows)]
@@ -938,8 +925,22 @@ mod tests {
     fn hosts_conflicts_finds_discord_and_youtube() {
         let text = "127.0.0.1 localhost\n0.0.0.0 youtube.com\n# discord.com ignored\n1.2.3.4 googlevideo.com\n";
         let hits = hosts_conflicts(text);
-        assert!(hits.iter().any(|item| item == "youtube"));
+        assert!(hits.iter().any(|item| item == "youtube.com"));
         assert!(hits.iter().any(|item| item == "googlevideo"));
         assert!(!hits.iter().any(|item| item == "discord"));
+    }
+
+    #[test]
+    fn hosts_repair_clears_conflicts_and_keeps_flowseal_block() {
+        let reference = "162.159.138.232 discord.com\n162.159.135.232 cdn.discordapp.com\n";
+        let broken = "127.0.0.1 localhost\r\n0.0.0.0 youtube.com\r\n0.0.0.0 discord.com\r\n162.159.138.232 discord.com\r\n";
+        assert!(!crate::service_tools::hosts_conflicts_against(broken, reference).is_empty());
+        let fixed = crate::service_tools::repair_hosts(broken, reference, "\r\n");
+        assert!(fixed.contains("\r\n"));
+        assert!(fixed.contains("127.0.0.1 localhost"));
+        assert!(!fixed.contains("0.0.0.0 youtube.com"));
+        assert!(!fixed.contains("0.0.0.0 discord.com"));
+        assert!(crate::service_tools::hosts_conflicts_against(&fixed, reference).is_empty());
+        assert!(crate::service_tools::hosts_is_clean(&fixed, reference));
     }
 }

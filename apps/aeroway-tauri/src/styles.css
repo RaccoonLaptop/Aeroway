@@ -146,7 +146,17 @@ button { cursor: pointer; }
 .active-card { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.35); }
 
 .home-layout { gap: 22px; position: relative; }
-.home-layout.airy { justify-content: center; padding: 28px 28px 148px; }
+.home-layout.airy { justify-content: flex-start; padding: 0 28px 148px; }
+.home-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 22px;
+  width: 100%;
+  min-height: 0;
+}
 .home-backdrop {
   position: absolute;
   inset: 0;
@@ -356,6 +366,8 @@ button { cursor: pointer; }
 }
 .search input { border: 0; background: transparent; padding: 10px 0; width: auto; flex: 1; }
 .chip-btn {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--border);
   background: #12355b;
   color: var(--text);
@@ -367,12 +379,15 @@ button { cursor: pointer; }
 .list-badge {
   margin-left: 6px;
   border-radius: 999px;
-  padding: 1px 6px;
+  padding: 2px 7px;
   font-size: 11px;
-  background: rgba(245, 196, 81, 0.16);
-  color: #f5c451;
+  line-height: 1.2;
+  flex-shrink: 0;
+  background: #f5c451;
+  color: #050b1b;
+  font-weight: 700;
 }
-.chip-btn.on .list-badge { background: rgba(5, 11, 27, 0.18); color: #050b1b; }
+.chip-btn.on .list-badge { background: #050b1b; color: #f5c451; }
 .list-filter { align-self: flex-start; }
 
 .grid { display: grid; gap: 12px; }

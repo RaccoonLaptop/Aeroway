@@ -139,9 +139,15 @@ export default function App() {
   const [autopickBusy, setAutopickBusy] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
 
+  const toastTimers = useRef<Record<string, number>>({});
   const toast = (text: string) => {
-    setToasts((prev) => [...prev, text]);
-    window.setTimeout(() => setToasts((prev) => prev.slice(1)), 2800);
+    setToasts((prev) => (prev.includes(text) ? prev : [...prev, text]));
+    const previous = toastTimers.current[text];
+    if (previous) window.clearTimeout(previous);
+    toastTimers.current[text] = window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item !== text));
+      delete toastTimers.current[text];
+    }, 2800);
   };
 
   const refresh = async () => {
@@ -348,6 +354,7 @@ function HomePage(props: {
   return (
     <section className="home-layout airy">
       <HomeBackdrop snap={props.snap} active />
+      <div className="home-center">
       <div className="home-hero">
         <motion.button
           className={`power-btn ${running ? "on" : ""}`}
@@ -398,6 +405,7 @@ function HomePage(props: {
         <button className="status-chip" onClick={props.onService}>YouTube WS: {props.snap.youtube_ws}</button>
         <button className="status-chip" onClick={props.onService}>Monkey: {props.snap.hide_windivert ? "Вкл" : "Выкл"}</button>
         <button className="status-chip" onClick={props.onService}>Режим: {props.snap.settings.run_as_service ? "Служба" : "Процесс"}</button>
+      </div>
       </div>
     </section>
   );

@@ -176,6 +176,9 @@ async function main() {
           if (!(await page.getByRole("button", { name: "Логи" }).count())) {
             throw new Error("нет кнопки Логи");
           }
+          if (!(await page.locator(".home-center").count())) {
+            throw new Error("на Главной нет центрирующего блока");
+          }
         } else {
           await page.waitForSelector(".page-title", { timeout: 8000 });
         }

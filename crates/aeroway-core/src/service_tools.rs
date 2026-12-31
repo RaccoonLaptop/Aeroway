@@ -241,11 +241,14 @@ fn detect_newline(text: &str) -> &'static str {
 pub async fn check_hosts() -> Result<HostsCheck> {
     let reference = download_text(HOSTS_URL).await?;
     let current = read_hosts_file(&hosts_path())?.text;
-    let ok = hosts_contains_reference(&current, &reference);
+    let conflicts = hosts_conflicts_against(&current, &reference);
+    let ok = conflicts.is_empty() && hosts_contains_reference(&current, &reference);
     Ok(HostsCheck {
         current: ok,
         message: if ok {
             "Актуален".into()
+        } else if !conflicts.is_empty() {
+            format!("есть конфликтующие записи: {}", conflicts.join(", "))
         } else {
             "Требует обновления".into()
         },
@@ -257,7 +260,7 @@ pub async fn update_hosts() -> Result<HostsUpdateResult> {
     let reference = download_text(HOSTS_URL).await?;
     let path = hosts_path();
     let current = read_hosts_file(&path)?;
-    if hosts_contains_reference(&current.text, &reference) {
+    if hosts_is_clean(&current.text, &reference) {
         return Ok(HostsUpdateResult {
             updated: false,
             opened_manual: false,
@@ -265,7 +268,7 @@ pub async fn update_hosts() -> Result<HostsUpdateResult> {
         });
     }
     let backup = path.with_file_name("hosts.aeroway.bak");
-    let merged = merge_hosts_with_newline(&current.text, &reference, current.newline);
+    let merged = repair_hosts(&current.text, &reference, current.newline);
     let encoded = encode_hosts_text(&merged, current.encoding)?;
     match fs::write(&backup, &current.raw).and_then(|_| fs::write(&path, encoded)) {
         Ok(()) => Ok(HostsUpdateResult {
@@ -308,9 +311,159 @@ pub fn hosts_contains_reference(current: &str, reference: &str) -> bool {
 const HOSTS_BEGIN: &str = "# BEGIN Aeroway Flowseal hosts";
 const HOSTS_END: &str = "# END Aeroway Flowseal hosts";
 
+/// Эталон Flowseal на момент сборки. Строки этого блока не считаются конфликтом.
+pub const FLOWSEAL_HOSTS: &str = "\
+149.154.167.220 my.telegram.org
+149.154.167.220 desktop.telegram.org
+149.154.167.220 macos.telegram.org
+149.154.167.220 oauth.telegram.org
+149.154.167.220 oauth.tg.dev
+149.154.167.220 cdn.telesco.pe
+149.154.167.220 cdn1.telesco.pe
+149.154.167.220 cdn2.telesco.pe
+149.154.167.220 cdn3.telesco.pe
+149.154.167.220 cdn4.telesco.pe
+149.154.167.220 cdn5.telesco.pe
+149.154.167.220 cdn6.telesco.pe
+149.154.167.220 core.telegram.org
+149.154.167.220 zws4.web.telegram.org
+149.154.167.220 vesta.web.telegram.org
+149.154.167.220 vesta-1.web.telegram.org
+149.154.167.220 venus-1.web.telegram.org
+149.154.167.220 telegram.me
+149.154.167.220 telegram.dog
+149.154.167.220 telegram.space
+149.154.167.220 telesco.pe
+149.154.167.220 tg.dev
+149.154.167.220 telegram.org
+149.154.167.220 t.me
+149.154.167.220 api.telegram.org
+149.154.167.220 td.telegram.org
+149.154.167.220 venus.web.telegram.org
+149.154.167.220 web.telegram.org
+149.154.167.220 kws2-1.web.telegram.org
+149.154.167.220 kws2.web.telegram.org
+149.154.167.220 kws4-1.web.telegram.org
+149.154.167.220 kws4.web.telegram.org
+149.154.167.220 zws2-1.web.telegram.org
+149.154.167.220 zws2.web.telegram.org
+149.154.167.220 zws4-1.web.telegram.org
+162.159.138.232 discord.com
+162.159.137.232 discord.com
+162.159.128.233 discord.com
+162.159.135.232 discord.com
+162.159.138.232 updates.discord.com
+162.159.137.232 updates.discord.com
+162.159.128.233 updates.discord.com
+162.159.135.232 updates.discord.com
+162.159.138.232 media.discordapp.net
+162.159.137.232 media.discordapp.net
+162.159.128.233 media.discordapp.net
+162.159.135.232 media.discordapp.net
+162.159.138.232 images-ext-1.discordapp.net
+162.159.137.232 images-ext-1.discordapp.net
+162.159.128.233 images-ext-1.discordapp.net
+162.159.135.232 images-ext-1.discordapp.net
+162.159.138.232 images-ext-2.discordapp.net
+162.159.137.232 images-ext-2.discordapp.net
+162.159.128.233 images-ext-2.discordapp.net
+162.159.135.232 images-ext-2.discordapp.net
+162.159.138.232 cdn.discordapp.com
+162.159.137.232 cdn.discordapp.com
+162.159.128.233 cdn.discordapp.com
+162.159.135.232 cdn.discordapp.com
+";
+
 /// Вставляет или заменяет блок Flowseal, не затирая остальные записи.
 pub fn merge_hosts(current: &str, reference: &str) -> String {
     merge_hosts_with_newline(current, reference, "\n")
+}
+
+/// Конфликтующие записи вне управляемого блока Flowseal.
+pub fn hosts_conflicts(text: &str) -> Vec<String> {
+    hosts_conflicts_against(text, FLOWSEAL_HOSTS)
+}
+
+pub fn hosts_conflicts_against(text: &str, reference: &str) -> Vec<String> {
+    let allowed = reference_lines(reference);
+    let mut hits = Vec::new();
+    let mut in_block = false;
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed == HOSTS_BEGIN {
+            in_block = true;
+            continue;
+        }
+        if in_block {
+            if trimmed == HOSTS_END {
+                in_block = false;
+            }
+            continue;
+        }
+        let line = trimmed.split('#').next().unwrap_or("").trim();
+        if line.is_empty() || allowed.iter().any(|item| item == line) {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        for needle in ["youtube.com", "youtu.be", "googlevideo", "discord"] {
+            if lower.contains(needle) && !hits.iter().any(|item| item == needle) {
+                hits.push(needle.to_string());
+            }
+        }
+    }
+    hits
+}
+
+/// hosts зелёный, если нет конфликтов и эталон Flowseal уже на месте.
+pub fn hosts_is_clean(text: &str, reference: &str) -> bool {
+    hosts_conflicts_against(text, reference).is_empty() && hosts_contains_reference(text, reference)
+}
+
+/// Убирает конфликтующие строки и записывает актуальный блок Flowseal.
+pub fn repair_hosts(current: &str, reference: &str, newline: &str) -> String {
+    let allowed = reference_lines(reference);
+    let mut kept = Vec::new();
+    let mut in_block = false;
+    for line in current.lines() {
+        let trimmed = line.trim();
+        if trimmed == HOSTS_BEGIN {
+            in_block = true;
+            continue;
+        }
+        if in_block {
+            if trimmed == HOSTS_END {
+                in_block = false;
+            }
+            continue;
+        }
+        let body = trimmed.split('#').next().unwrap_or("").trim();
+        if !body.is_empty() && allowed.iter().any(|item| item == body) {
+            continue;
+        }
+        let lower = body.to_ascii_lowercase();
+        if !body.is_empty()
+            && ["youtube.com", "youtu.be", "googlevideo", "discord"]
+                .iter()
+                .any(|needle| lower.contains(needle))
+        {
+            continue;
+        }
+        kept.push(line.to_string());
+    }
+    let mut text = kept.join(newline);
+    if !text.is_empty() && !text.ends_with(newline) {
+        text.push_str(newline);
+    }
+    merge_hosts_with_newline(&text, reference, newline)
+}
+
+fn reference_lines(reference: &str) -> Vec<String> {
+    reference
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
 }
 
 /// То же слияние, но сохраняет исходные переводы строк Windows или Unix.

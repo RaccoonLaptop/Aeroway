@@ -379,14 +379,14 @@ fn show_main_window(app: &AppHandle) {
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.clone().into()))
         .title(title)
         .inner_size(1180.0, 760.0)
-        .min_inner_size(980.0, 640.0)
+        .min_inner_size(960.0, 620.0)
         .decorations(false);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone()).unwrap_or_else(|_| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.clone().into()))
                 .title(title)
                 .inner_size(1180.0, 760.0)
-                .min_inner_size(980.0, 640.0)
+                .min_inner_size(960.0, 620.0)
                 .decorations(false)
         });
     }

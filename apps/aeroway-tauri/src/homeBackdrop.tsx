@@ -66,10 +66,33 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
     if (!ctx) return;
 
     let frame = 0;
+    let resizeFrame = 0;
     let last = performance.now();
     const started = performance.now();
     chartRef.current.receivedAt = performance.now();
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let cssWidth = 0;
+    let cssHeight = 0;
+    let pixelRatio = 0;
+
+    const syncCanvasSize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return false;
+      const width = Math.round(parent.clientWidth);
+      const height = Math.round(parent.clientHeight);
+      const dpr = window.devicePixelRatio || 1;
+      if (width === cssWidth && height === cssHeight && dpr === pixelRatio) return false;
+      cssWidth = width;
+      cssHeight = height;
+      pixelRatio = dpr;
+      const nextWidth = Math.max(1, Math.round(width * dpr));
+      const nextHeight = Math.max(1, Math.round(height * dpr));
+      if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+        canvas.width = nextWidth;
+        canvas.height = nextHeight;
+      }
+      return true;
+    };
 
     const paint = (now: number, animate: boolean) => {
       const dt = animate ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
@@ -83,16 +106,10 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
         flowRef.current = target;
       }
 
-      const parent = canvas.parentElement;
-      const width = parent?.clientWidth ?? canvas.clientWidth;
-      const height = parent?.clientHeight ?? canvas.clientHeight;
-      const dpr = window.devicePixelRatio || 1;
-      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
-        canvas.style.width = `${width}px`;
-        canvas.style.height = `${height}px`;
-      }
+      if (cssWidth < 1 || cssHeight < 1) syncCanvasSize();
+      const width = cssWidth;
+      const height = cssHeight;
+      const dpr = pixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = "#050b1b";
@@ -126,6 +143,17 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
     const stop = () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+      resizeFrame = 0;
+    };
+
+    const scheduleResize = () => {
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        if (!syncCanvasSize()) return;
+        if (document.hidden || prefersReducedMotion()) paint(performance.now(), false);
+      });
     };
 
     const draw = (now: number) => {
@@ -144,6 +172,7 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
       chartRef.current.sampleNow = snapRef.current.net.now_ms;
       chartRef.current.sampleTick = snapRef.current.net.samples.at(-1)?.tick_ms ?? snapRef.current.net.now_ms;
       stop();
+      syncCanvasSize();
       if (document.hidden || prefersReducedMotion()) {
         paint(performance.now(), false);
         return;
@@ -152,18 +181,28 @@ export function HomeBackdrop(props: { snap: Snapshot; active: boolean }) {
     };
 
     const onVisibility = () => resume();
+    const observer = new ResizeObserver(scheduleResize);
+    if (canvas.parentElement) observer.observe(canvas.parentElement);
     document.addEventListener("visibilitychange", onVisibility);
     motion.addEventListener("change", resume);
+    window.addEventListener("resize", scheduleResize);
+    syncCanvasSize();
     resume();
     return () => {
       stop();
+      observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       motion.removeEventListener("change", resume);
+      window.removeEventListener("resize", scheduleResize);
     };
   }, [props.active]);
 
   if (!props.active) return null;
-  return <canvas ref={canvasRef} className="home-backdrop" aria-hidden="true" />;
+  return (
+    <div className="home-backdrop-layer" aria-hidden="true">
+      <canvas ref={canvasRef} className="home-backdrop" />
+    </div>
+  );
 }
 
 function drawRateChart(

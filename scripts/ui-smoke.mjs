@@ -36,6 +36,8 @@ const viewports = [
   { width: 1366, height: 768, tag: "1366x768", scale: 1 },
   { width: 1536, height: 864, tag: "1536x864", scale: 1.25 },
   { width: 1600, height: 900, tag: "1600x900", scale: 1.5 },
+  { width: 960, height: 620, tag: "960x620", scale: 1 },
+  { width: 960, height: 620, tag: "960x620-dpr125", scale: 1.25 },
 ];
 
 function loadPlaywright() {
@@ -145,6 +147,16 @@ async function assertLayout(page, label) {
     }
     if (document.documentElement.scrollWidth > window.innerWidth + 2) {
       issues.push("горизонтальное переполнение страницы");
+    }
+    const root = document.getElementById("root");
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) {
+      issues.push("горизонтальный скролл у html");
+    }
+    if (document.body.scrollWidth > document.body.clientWidth + 1) {
+      issues.push("горизонтальный скролл у body");
+    }
+    if (root && root.scrollWidth > root.clientWidth + 1) {
+      issues.push("горизонтальный скролл у #root");
     }
     return issues;
   });

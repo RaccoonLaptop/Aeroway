@@ -16,7 +16,12 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #root { margin: 0; height: 100%; }
+html, body, #root {
+  margin: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
 * {
   scrollbar-width: thin;
   scrollbar-color: #3d628c #07101c;
@@ -76,7 +81,9 @@ button { cursor: pointer; }
   display: grid;
   grid-template-columns: 248px 1fr;
   grid-template-rows: 36px 1fr;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   position: relative;
   z-index: 1;
 }
@@ -285,6 +292,15 @@ button { cursor: pointer; }
   .home-center { gap: 10px; }
   .launch-pill { height: 52px; }
 }
+@media (max-height: 640px), (max-width: 1000px) {
+  .content { padding: 16px 18px; }
+  .home-layout.airy { padding: 4px 16px 92px; }
+  .home-title { font-size: 30px; }
+  .home-center { gap: 8px; }
+  .launch-pill { min-width: 240px; height: 48px; font-size: 16px; }
+  .page-title { font-size: 24px; }
+  .page-sub { margin-bottom: 10px; }
+}
 .home-center {
   flex: 1;
   display: flex;
@@ -295,17 +311,23 @@ button { cursor: pointer; }
   width: 100%;
   min-height: 0;
 }
+.home-backdrop-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
 .home-backdrop {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
-  z-index: 0;
   display: block;
+  pointer-events: none;
 }
 .titlebar, .content { position: relative; z-index: 2; }
-.home-layout > :not(.home-backdrop) { position: relative; z-index: 1; }
+.home-layout > :not(.home-backdrop-layer) { position: relative; z-index: 1; }
 .home-title {
   margin: 0;
   color: #f8fafc;
@@ -437,6 +459,7 @@ button { cursor: pointer; }
 .logs-body {
   flex: 1;
   overflow: auto;
+  scrollbar-gutter: stable;
   background: #050b1b;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -467,7 +490,7 @@ button { cursor: pointer; }
 
 .picker-card, .cards-scroll, .test-grid, .editor-card { min-height: 0; }
 .picker-card, .cards-scroll { flex: 1; display: flex; flex-direction: column; }
-.strategy-scroll, .cards-scroll, .check-scroll { overflow: auto; }
+.strategy-scroll, .cards-scroll, .check-scroll { overflow: auto; scrollbar-gutter: stable; }
 .strategy-scroll { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .strategy-pick {
   display: flex;
@@ -527,6 +550,7 @@ button { cursor: pointer; }
   gap: 10px 16px;
   max-height: 168px;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .search {
   display: flex;
@@ -569,7 +593,7 @@ button { cursor: pointer; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .strategy-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .settings-page, .service-page, .lists-page, .fill-page { width: 100%; }
-.settings-page { overflow: auto; }
+.settings-page { overflow: auto; scrollbar-gutter: stable; }
 .settings-columns {
   display: flex;
   gap: 16px;
@@ -616,7 +640,7 @@ button { cursor: pointer; }
   gap: 16px;
   min-width: 0;
 }
-.service-page { overflow: auto; }
+.service-page { overflow: auto; scrollbar-gutter: stable; }
 .service-page .page-sub { margin-bottom: 10px; }
 .service-col .card { padding: 12px 14px; height: auto; }
 .service-col .card h3 { margin-bottom: 4px; }
@@ -669,6 +693,7 @@ button { cursor: pointer; }
 .diagnostics-page {
   height: 100%;
   overflow: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -799,14 +824,14 @@ label.btn { display: inline-flex; align-items: center; cursor: pointer; }
   height: 18px;
   border-radius: 50%;
   background: #f8fafc;
-  transition: left 0.18s ease-out, background 0.18s ease-out;
+  transition: transform 0.18s ease-out, background 0.18s ease-out;
 }
-.switch.on i { left: 22px; background: #050b1b; }
+.switch.on i { transform: translateX(20px); background: #050b1b; }
 
 .progress-wrap { display: flex; align-items: center; gap: 12px; }
 .progress-wrap.slim { margin-bottom: 14px; }
 .progress { flex: 1; height: 10px; background: var(--input); border-radius: 99px; overflow: hidden; position: relative; }
-.progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-strong), var(--accent)); transition: width 0.25s ease-out; }
+.progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-strong), var(--accent)); }
 .progress.running::after {
   content: "";
   position: absolute;
@@ -851,7 +876,7 @@ label.btn { display: inline-flex; align-items: center; cursor: pointer; }
   .progress.running::after { opacity: 0.55; transform: translateX(30%); }
 }
 
-.test-main.full { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.test-main.full { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; scrollbar-gutter: stable; }
 .test-main.full.has-results { flex: 1; }
 .test-main > table { table-layout: fixed; }
 .test-main > table > thead th:nth-child(1), .test-main > table > tbody > tr.result-row > td:nth-child(1) { width: 88px; }
@@ -912,7 +937,7 @@ th { color: #94a3b8; }
 .badge.fail { background: #2a1418; color: var(--error); }
 .score { display: flex; align-items: center; gap: 8px; }
 .score-bar { width: 72px; height: 8px; background: #0a1c34; border-radius: 99px; overflow: hidden; }
-.score-bar span { display: block; height: 100%; background: var(--accent); transition: width 0.25s ease-out; }
+.score-bar span { display: block; height: 100%; background: var(--accent); }
 
 .editor-card { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .mono { font-family: Consolas, "Courier New", monospace; flex: 1; min-height: 220px; resize: none; }
@@ -920,7 +945,7 @@ th { color: #94a3b8; }
 .lists-page .search { flex: 0 0 auto; }
 .lists-page .tabs { margin: 0; flex: 0 0 auto; }
 .lists-page .editor-card { overflow: hidden; }
-.lists-page .mono { min-height: 0; overflow: auto; }
+.lists-page .mono { min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .test-main.full, .lists-page .editor-card, .cards-scroll { width: 100%; }
 
 textarea, input, select {

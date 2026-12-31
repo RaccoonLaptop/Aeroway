@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use crate::hidden_command::hidden_command_capture;
 #[cfg(windows)]
-use std::fs;
-#[cfg(windows)]
 use std::path::Path;
 
 /// Статус одной проверки диагностики.

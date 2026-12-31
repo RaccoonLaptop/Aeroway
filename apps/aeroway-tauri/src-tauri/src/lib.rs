@@ -113,6 +113,15 @@ async fn diagnostics(state: tauri::State<'_, Arc<AppState>>) -> Result<Diagnosti
 }
 
 #[tauri::command]
+async fn enable_tcp_timestamps(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || engine.enable_tcp_timestamps())
+        .await
+        .map_err(err_text)?
+        .map_err(err_text)
+}
+
+#[tauri::command]
 fn set_ipset_mode(state: tauri::State<Arc<AppState>>, mode: String) -> Result<IpsetState, String> {
     state.engine.set_ipset_mode(&mode).map_err(err_text)
 }
@@ -312,7 +321,7 @@ fn show_main_window(app: &AppHandle) {
 }
 
 const TRAY_MENU_WIDTH: f64 = 280.0;
-const TRAY_MENU_HEIGHT: f64 = 248.0;
+const TRAY_MENU_HEIGHT: f64 = 265.0;
 
 fn started_in_tray() -> bool {
     std::env::args().any(|arg| arg == "--tray")
@@ -371,7 +380,7 @@ fn show_tray_menu(app: &AppHandle, physical: bool, x: f64, y: f64) {
         match WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("index.html?window=tray".into()))
             .title("Aeroway")
             .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
-            .background_color(tauri::window::Color(13, 34, 64, 255))
+            .background_color(tauri::window::Color(5, 11, 27, 255))
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -473,6 +482,7 @@ pub fn run() {
             read_list,
             write_list,
             diagnostics,
+            enable_tcp_timestamps,
             set_ipset_mode,
             update_ipset,
             check_hosts,

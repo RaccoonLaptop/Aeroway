@@ -228,6 +228,10 @@ impl Engine {
         diagnostics::run(&inner.paths, self.bypass.status())
     }
 
+    pub fn enable_tcp_timestamps(&self) -> Result<()> {
+        diagnostics::enable_tcp_timestamps()
+    }
+
     pub fn set_ipset_mode(&self, mode: &str) -> Result<crate::service_tools::IpsetState> {
         let mut inner = self.inner.lock();
         let state = crate::service_tools::set_ipset_mode(&inner.paths.lists_dir, mode)?;

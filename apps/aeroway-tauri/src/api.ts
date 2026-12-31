@@ -348,7 +348,6 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
     }
     case "diagnostics": {
       const checks = [
-        { id: "admin", name: "Права администратора", status: "ok", summary: "есть" },
         { id: "bfe", name: "Base Filtering Engine", status: "ok", summary: "служба запущена" },
         { id: "proxy", name: "Системный прокси", status: "ok", summary: "выключен" },
         { id: "tcp-timestamps", name: "TCP timestamps", status: "warn", summary: "выключены", detail: "Без timestamps часть стратегий работает хуже." },
@@ -357,16 +356,18 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
         { id: "intel-connectivity", name: "Intel Connectivity", status: "ok", summary: "не найдена" },
         { id: "checkpoint", name: "Check Point", status: "ok", summary: "не найден" },
         { id: "smartbyte", name: "SmartByte", status: "ok", summary: "не найден" },
-        { id: "vpn", name: "VPN-службы", status: "ok", summary: "не найдены" },
+        { id: "windivert-files", name: "WinDivert64.sys", status: "ok", summary: "WinDivert64.sys на месте" },
         { id: "foreign-bypass", name: "Чужие службы обхода", status: "ok", summary: "не найдены" },
-        { id: "windivert-files", name: "Драйвер WinDivert", status: "ok", summary: "штатный WinDivert64.sys на месте" },
         { id: "windivert-conflict", name: "Служба WinDivert", status: "ok", summary: "нет зависшего экземпляра" },
-        { id: "hosts", name: "Файл hosts", status: "ok", summary: "нет записей Discord/YouTube" },
+        { id: "vpn", name: "VPN-службы", status: "ok", summary: "не найдены" },
+        { id: "secure-dns", name: "Secure DNS", status: "warn", summary: "системный DoH не найден", detail: "Настройте защищённый DNS в браузере или в параметрах Windows." },
+        { id: "hosts", name: "Файл hosts", status: "ok", summary: "нет записей youtube.com и youtu.be" },
+        { id: "processes", name: "Процессы обхода", status: "ok", summary: "конфликтующих процессов нет" },
+        { id: "admin", name: "Права администратора", status: "ok", summary: "есть" },
         { id: "winws2", name: "Движок winws2.exe", status: "ok", summary: "найден" },
         { id: "lists", name: "Списки доменов", status: "ok", summary: "найдены" },
         { id: "lua", name: "Lua-скрипты", status: "ok", summary: "найдены" },
         { id: "strategies", name: "Каталог стратегий", status: "ok", summary: "загружен" },
-        { id: "processes", name: "Процессы обхода", status: "ok", summary: "конфликтующих процессов нет" },
         { id: "bypass", name: "Обход", status: "info", summary: "остановлен" },
         { id: "preview", name: "Макет браузера", status: "info", summary: "ядро Tauri недоступно", detail: "Показан макет для проверки вёрстки." },
       ];
@@ -482,6 +483,8 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
       if (url) window.open(url, "_blank", "noopener,noreferrer");
       return undefined as T;
     }
+    case "enable_tcp_timestamps":
+      return undefined as T;
     case "resize_tray_menu":
     case "hide_tray_menu":
     case "show_main":
@@ -508,6 +511,7 @@ export const api = {
   readList: (name: string) => invoke<string>("read_list", { name }),
   writeList: (name: string, contents: string) => invoke<void>("write_list", { name, contents }),
   diagnostics: () => invoke<DiagnosticReport>("diagnostics"),
+  enableTcpTimestamps: () => invoke<void>("enable_tcp_timestamps"),
   setIpsetMode: (mode: string) => invoke<{ mode: string; lines: number; backup_present: boolean }>("set_ipset_mode", { mode }),
   updateIpset: () => invoke<{ mode: string; lines: number; message: string }>("update_ipset"),
   checkHosts: () => invoke<{ current: boolean; message: string }>("check_hosts"),

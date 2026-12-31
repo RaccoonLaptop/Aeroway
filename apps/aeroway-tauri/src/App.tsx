@@ -26,7 +26,7 @@ import {
 } from "./api";
 import { HomeBackdrop } from "./homeBackdrop";
 
-type Page = "home" | "strategies" | "test" | "lists" | "service" | "settings";
+type Page = "home" | "strategies" | "test" | "lists" | "service" | "diagnostics" | "settings";
 type Filter = "all" | "top" | "personal";
 
 const NAV: { id: Page; label: string; icon: typeof Home }[] = [
@@ -35,6 +35,7 @@ const NAV: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "test", label: "Тест стратегий", icon: TestTube2 },
   { id: "lists", label: "Списки", icon: FolderOpen },
   { id: "service", label: "Сервис", icon: Shield },
+  { id: "diagnostics", label: "Диагностика", icon: Activity },
   { id: "settings", label: "Настройки", icon: Settings },
 ];
 
@@ -127,7 +128,7 @@ function Badge({ strategy, result }: { strategy: Strategy; result?: StrategyTest
 export default function App() {
   const [page, setPage] = useState<Page>(() => {
     const value = new URLSearchParams(window.location.search).get("page");
-    return (["home", "strategies", "test", "lists", "service", "settings"] as Page[]).includes(value as Page)
+    return (["home", "strategies", "test", "lists", "service", "diagnostics", "settings"] as Page[]).includes(value as Page)
       ? (value as Page)
       : "home";
   });
@@ -271,6 +272,7 @@ export default function App() {
             )}
             {page === "lists" && snap && <ListsPage names={snap.lists.map((l) => l.name)} toast={toast} />}
             {page === "service" && snap && <ServicePage snap={snap} toast={toast} onRefresh={refresh} />}
+            {page === "diagnostics" && <DiagnosticsPage toast={toast} />}
             {page === "settings" && snap && <SettingsPage snap={snap} toast={toast} onRefresh={refresh} />}
           </motion.div>
         </AnimatePresence>
@@ -828,7 +830,7 @@ function TestPage(props: {
           </div>
         </div>
       )}
-      <div className="card test-main full">
+      <div className={`card test-main full ${props.progress.results.length > 0 ? "has-results" : ""}`}>
         {props.progress.results.length > 0 && resultKind !== kind && (
           <p className="muted">Показаны прошлые результаты режима {showingDpi ? "DPI 16–20 КБ" : "Стандартный"}. Запустите тест, чтобы проверить выбранный режим.</p>
         )}
@@ -1053,419 +1055,436 @@ function validPortRange(value: string) {
 }
 
 function ServicePage(props: { snap: Snapshot; toast: (text: string) => void; onRefresh: () => Promise<void> }) {
-  const [report, setReport] = useState<DiagnosticReport | null>(null);
   const [tcpRange, setTcpRange] = useState(props.snap.game_filter.tcp_range);
   const [udpRange, setUdpRange] = useState(props.snap.game_filter.udp_range);
   const [hostsStatus, setHostsStatus] = useState("Проверка ещё не запускалась.");
   const [ipsetStatus, setIpsetStatus] = useState("");
+  useEffect(() => {
+    setTcpRange(props.snap.game_filter.tcp_range);
+    setUdpRange(props.snap.game_filter.udp_range);
+  }, [props.snap.game_filter.tcp_range, props.snap.game_filter.udp_range]);
+  return (
+    <section className="fill-page service-page">
+      <h2 className="page-title">Сервис</h2>
+      <p className="page-sub">Системные параметры обхода и служба Windows.</p>
+      <div className="service-columns">
+        <div className="service-col">
+          <article className="card game-filter-card">
+            <div className="row">
+              <div>
+                <h3>Game Filter</h3>
+                <p className="muted">
+                  Игровые порты Flowseal. Сейчас TCP {props.snap.game_filter.tcp_range} · UDP {props.snap.game_filter.udp_range}.
+                  Применяется при следующем запуске обхода.
+                </p>
+              </div>
+              <span className={`pill ${props.snap.game_filter.mode === "disabled" ? "" : "personal"}`}>
+                {props.snap.game_filter.mode === "disabled" ? "Выкл" : "Вкл"}
+              </span>
+            </div>
+            <div className="mode-row">
+              {GAME_FILTER_MODES.map((mode) => (
+                <button
+                  key={mode.id}
+                  className={`chip-btn ${props.snap.game_filter.mode === mode.id ? "on" : ""}`}
+                  onClick={async () => {
+                    try {
+                      await api.setGameFilter({ ...props.snap.game_filter, mode: mode.id });
+                      props.toast("Режим Game Filter сохранён");
+                      await props.onRefresh();
+                    } catch (err) {
+                      props.toast(String(err));
+                    }
+                  }}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+            <div className="port-line">
+              <label>
+                TCP-порты
+                <input value={tcpRange} onChange={(e) => setTcpRange(e.target.value)} placeholder="1024-65535" />
+              </label>
+              <label>
+                UDP-порты
+                <input value={udpRange} onChange={(e) => setUdpRange(e.target.value)} placeholder="1024-1934,1936-65535" />
+              </label>
+              <button
+                className="btn secondary"
+                onClick={async () => {
+                  if (!validPortRange(tcpRange) || !validPortRange(udpRange)) {
+                    props.toast("Некорректный диапазон портов: нужны значения 1–65535");
+                    return;
+                  }
+                  try {
+                    await api.setGameFilter({ ...props.snap.game_filter, tcp_range: tcpRange.trim(), udp_range: udpRange.trim() });
+                    props.toast("Порты Game Filter сохранены");
+                    await props.onRefresh();
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Сохранить порты
+              </button>
+              <button
+                className="btn secondary"
+                onClick={async () => {
+                  try {
+                    setTcpRange("1024-65535");
+                    setUdpRange("1024-65535");
+                    await api.setGameFilter({ ...props.snap.game_filter, tcp_range: "1024-65535", udp_range: "1024-65535" });
+                    props.toast("Порты Game Filter сброшены");
+                    await props.onRefresh();
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Сбросить
+              </button>
+            </div>
+          </article>
+          <article className="card">
+            <h3>IPSet Filter</h3>
+            <p className="muted">
+              Режим ipset-all.txt: {props.snap.ipset?.mode ?? "none"} · {props.snap.ipset?.lines ?? 0} строк.
+              {ipsetStatus ? ` ${ipsetStatus}` : ""}
+            </p>
+            <div className="mode-row">
+              {[
+                ["loaded", "Загружен"],
+                ["none", "Выключен"],
+                ["any", "Любой"],
+              ].map(([mode, label]) => (
+                <button
+                  key={mode}
+                  className={`chip-btn ${props.snap.ipset?.mode === mode ? "on" : ""}`}
+                  onClick={async () => {
+                    try {
+                      const state = await api.setIpsetMode(mode);
+                      setIpsetStatus(`Режим ${state.mode}, ${state.lines} строк`);
+                      props.toast("Режим IPSet сохранён");
+                      await props.onRefresh();
+                    } catch (err) {
+                      props.toast(String(err));
+                    }
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                className="btn secondary"
+                onClick={async () => {
+                  try {
+                    const result = await api.updateIpset();
+                    setIpsetStatus(result.message);
+                    props.toast(result.message);
+                    await props.onRefresh();
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Обновить IPSet
+              </button>
+            </div>
+          </article>
+          {(props.snap.active_fakes?.files.length ?? 0) > 0 && (
+            <article className="card fakes-card">
+              <h3>Активные фейки</h3>
+              <p className="muted">Текущий файл определяется по SHA-256. Смена применяется при следующем запуске обхода.</p>
+              <div className="port-grid">
+                <label>
+                  Discord UDP
+                  <select
+                    value={props.snap.active_fakes?.discord ?? ""}
+                    onChange={async (e) => {
+                      if (e.target.value === "свой файл" || e.target.value === "не найден") return;
+                      try {
+                        await api.setActiveFake("discord", e.target.value);
+                        props.toast("Фейк Discord UDP заменён. Применится при следующем запуске обхода.");
+                        await props.onRefresh();
+                      } catch (err) {
+                        props.toast(String(err));
+                      }
+                    }}
+                  >
+                    {fakeOptions(props.snap.active_fakes?.discord, props.snap.active_fakes?.files).map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  GameFilter UDP
+                  <select
+                    value={props.snap.active_fakes?.game ?? ""}
+                    onChange={async (e) => {
+                      if (e.target.value === "свой файл" || e.target.value === "не найден") return;
+                      try {
+                        await api.setActiveFake("game", e.target.value);
+                        props.toast("Фейк GameFilter UDP заменён. Применится при следующем запуске обхода.");
+                        await props.onRefresh();
+                      } catch (err) {
+                        props.toast(String(err));
+                      }
+                    }}
+                  >
+                    {fakeOptions(props.snap.active_fakes?.game, props.snap.active_fakes?.files).map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </article>
+          )}
+        </div>
+        <div className="service-col">
+          <article className="card">
+            <div className="row">
+              <h3>YouTube WS</h3>
+              <span className={`pill ${props.snap.youtube_ws === "disabled" ? "" : "personal"}`}>
+                {props.snap.youtube_ws === "disabled" ? "Выкл" : "Вкл"}
+              </span>
+            </div>
+            <p className="muted">Режим применяется при следующем запуске обхода. По умолчанию ws-disorder.</p>
+            <select
+              value={props.snap.youtube_ws}
+              onChange={async (e) => {
+                await api.setYoutubeWs(e.target.value);
+                props.toast("Режим YouTube WS сохранён");
+                await props.onRefresh();
+              }}
+            >
+              <option value="disabled">disabled</option>
+              <option value="ws-fake">ws-fake</option>
+              <option value="ws-disorder">ws-disorder</option>
+              <option value="ws-disorder2">ws-disorder2</option>
+            </select>
+          </article>
+          <article className="card">
+            <div className="row">
+              <div>
+                <h3>Скрыть WinDivert от античита</h3>
+                <p className="muted">Служба Monkey из пакета bol-van. По умолчанию выключено.</p>
+              </div>
+              <div className="status-switch">
+                <span className={`pill ${props.snap.hide_windivert ? "personal" : ""}`}>
+                  {props.snap.hide_windivert ? "Вкл" : "Выкл"}
+                </span>
+                <button
+                  className={`switch ${props.snap.hide_windivert ? "on" : ""}`}
+                  onClick={async () => {
+                    await api.setHideWinDivert(!props.snap.hide_windivert);
+                    props.toast("Настройка WinDivert обновлена");
+                    await props.onRefresh();
+                  }}
+                >
+                  <i />
+                </button>
+              </div>
+            </div>
+          </article>
+          <article className="card windows-service-card">
+            <div className="row">
+              <div>
+                <h3>Служба Windows</h3>
+                <p className="muted">Запускать winws2 как службу zapret вместо обычного процесса.</p>
+              </div>
+              <div className="status-switch">
+                <span className={`pill ${props.snap.settings.run_as_service ? "personal" : ""}`}>
+                  {props.snap.settings.run_as_service ? "Вкл" : "Выкл"}
+                </span>
+                <button
+                  className={`switch ${props.snap.settings.run_as_service ? "on" : ""}`}
+                  onClick={async () => {
+                    try {
+                      await api.setRunAsService(!props.snap.settings.run_as_service);
+                      await props.onRefresh();
+                    } catch (err) {
+                      props.toast(String(err));
+                    }
+                  }}
+                >
+                  <i />
+                </button>
+              </div>
+            </div>
+          </article>
+          <article className="card">
+            <h3>Файл hosts</h3>
+            <p className="muted">{hostsStatus}</p>
+            <div className="mode-row">
+              <button
+                className="btn secondary"
+                onClick={async () => {
+                  try {
+                    const result = await api.checkHosts();
+                    setHostsStatus(result.message);
+                    props.toast(result.message);
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Проверить hosts
+              </button>
+              <button
+                className="btn secondary"
+                onClick={async () => {
+                  try {
+                    const result = await api.updateHosts();
+                    setHostsStatus(result.message);
+                    props.toast(result.message);
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Обновить hosts
+              </button>
+              <button
+                className="btn secondary"
+                onClick={async () => {
+                  try {
+                    await api.openHostsFolder();
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Открыть папку hosts
+              </button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DiagnosticsPage(props: { toast: (text: string) => void }) {
+  const [report, setReport] = useState<DiagnosticReport | null>(null);
   const [cacheReport, setCacheReport] = useState("");
   const [confirmCache, setConfirmCache] = useState(false);
   useEffect(() => {
     api.diagnostics().then(setReport).catch(() => undefined);
   }, []);
-  useEffect(() => {
-    setTcpRange(props.snap.game_filter.tcp_range);
-    setUdpRange(props.snap.game_filter.udp_range);
-  }, [props.snap.game_filter.tcp_range, props.snap.game_filter.udp_range]);
   const diagText = report?.text || (report?.lines ?? []).join("\n");
   const checks = report?.checks ?? [];
   const okCount = checks.filter((item) => item.status === "ok").length;
   const warnCount = checks.filter((item) => item.status === "warn").length;
   const errorCount = checks.filter((item) => item.status === "error").length;
+  const timestampsOff = checks.some((item) => item.id === "tcp-timestamps" && item.status !== "ok");
   return (
-    <section className="fill-page service-page">
-      <h2 className="page-title">Сервис</h2>
-      <p className="page-sub">Системные параметры обхода, служба Windows и диагностика.</p>
-      <div className="service-grid">
-        <article className="card">
-          <div className="row">
-            <h3>YouTube WS</h3>
-            <span className={`pill ${props.snap.youtube_ws === "disabled" ? "" : "personal"}`}>
-              {props.snap.youtube_ws === "disabled" ? "Выкл" : "Вкл"}
-            </span>
+    <section className="diagnostics-page">
+      <div className="diag-head">
+        <div>
+          <h2 className="page-title">Диагностика</h2>
+          <p className="page-sub">Системные проверки Flowseal и файлы Aeroway.</p>
+        </div>
+        {checks.length > 0 && (
+          <div className="diag-summary">
+            <span>{checks.length} проверок</span>
+            <span className="ok">{okCount} ОК</span>
+            <span className="warn">{ruCount(warnCount, "предупреждение", "предупреждения", "предупреждений")}</span>
+            <span className="error">{ruCount(errorCount, "ошибка", "ошибки", "ошибок")}</span>
           </div>
-          <p className="muted">Режим применяется при следующем запуске обхода. По умолчанию ws-disorder.</p>
-          <select
-            value={props.snap.youtube_ws}
-            onChange={async (e) => {
-              await api.setYoutubeWs(e.target.value);
-              props.toast("Режим YouTube WS сохранён");
-              await props.onRefresh();
+        )}
+      </div>
+      <div className="mode-row">
+        <button
+          className="btn secondary"
+          onClick={async () => {
+            try {
+              setReport(await api.diagnostics());
+              props.toast("Диагностика завершена");
+            } catch (err) {
+              props.toast(String(err));
+            }
+          }}
+        >
+          Запустить диагностику
+        </button>
+        <button
+          className="btn secondary"
+          onClick={async () => {
+            const text = diagText || "Нажмите кнопку, чтобы увидеть результат проверки.";
+            try {
+              await navigator.clipboard.writeText(text);
+              props.toast("Диагностика скопирована");
+            } catch (err) {
+              props.toast(String(err));
+            }
+          }}
+        >
+          Копировать
+        </button>
+        <button className="btn secondary" onClick={() => setConfirmCache(true)}>
+          Очистить кэш Discord
+        </button>
+        {timestampsOff && (
+          <button
+            className="btn"
+            onClick={async () => {
+              try {
+                await api.enableTcpTimestamps();
+                setReport(await api.diagnostics());
+                props.toast("TCP timestamps включены");
+              } catch (err) {
+                props.toast(String(err));
+              }
             }}
           >
-            <option value="disabled">disabled</option>
-            <option value="ws-fake">ws-fake</option>
-            <option value="ws-disorder">ws-disorder</option>
-            <option value="ws-disorder2">ws-disorder2</option>
-          </select>
-        </article>
-        <article className="card">
-          <div className="row">
-            <div>
-              <h3>Скрыть WinDivert от античита</h3>
-              <p className="muted">Служба Monkey из пакета bol-van. По умолчанию выключено.</p>
-            </div>
-            <div className="status-switch">
-            <span className={`pill ${props.snap.hide_windivert ? "personal" : ""}`}>
-              {props.snap.hide_windivert ? "Вкл" : "Выкл"}
-            </span>
-            <button
-              className={`switch ${props.snap.hide_windivert ? "on" : ""}`}
-              onClick={async () => {
-                await api.setHideWinDivert(!props.snap.hide_windivert);
-                props.toast("Настройка WinDivert обновлена");
-                await props.onRefresh();
-              }}
-            >
-              <i />
-            </button>
-            </div>
-          </div>
-        </article>
-        <article className="card game-filter-card">
-          <div className="row">
-            <div>
-              <h3>Game Filter</h3>
-              <p className="muted">
-                Игровые порты Flowseal. Сейчас TCP {props.snap.game_filter.tcp_range} · UDP {props.snap.game_filter.udp_range}.
-                Применяется при следующем запуске обхода.
-              </p>
-            </div>
-            <span className={`pill ${props.snap.game_filter.mode === "disabled" ? "" : "personal"}`}>
-              {props.snap.game_filter.mode === "disabled" ? "Выкл" : "Вкл"}
-            </span>
-          </div>
-          <div className="mode-row">
-            {GAME_FILTER_MODES.map((mode) => (
-              <button
-                key={mode.id}
-                className={`chip-btn ${props.snap.game_filter.mode === mode.id ? "on" : ""}`}
-                onClick={async () => {
-                  try {
-                    await api.setGameFilter({ ...props.snap.game_filter, mode: mode.id });
-                    props.toast("Режим Game Filter сохранён");
-                    await props.onRefresh();
-                  } catch (err) {
-                    props.toast(String(err));
-                  }
-                }}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-          <div className="port-grid">
-            <label>
-              TCP-порты
-              <input value={tcpRange} onChange={(e) => setTcpRange(e.target.value)} placeholder="1024-65535" />
-            </label>
-            <label>
-              UDP-порты
-              <input value={udpRange} onChange={(e) => setUdpRange(e.target.value)} placeholder="1024-1934,1936-65535" />
-            </label>
-          </div>
-          <div className="mode-row">
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                if (!validPortRange(tcpRange) || !validPortRange(udpRange)) {
-                  props.toast("Некорректный диапазон портов: нужны значения 1–65535");
-                  return;
-                }
-                try {
-                  await api.setGameFilter({ ...props.snap.game_filter, tcp_range: tcpRange.trim(), udp_range: udpRange.trim() });
-                  props.toast("Порты Game Filter сохранены");
-                  await props.onRefresh();
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Сохранить порты
-            </button>
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                try {
-                  setTcpRange("1024-65535");
-                  setUdpRange("1024-65535");
-                  await api.setGameFilter({ ...props.snap.game_filter, tcp_range: "1024-65535", udp_range: "1024-65535" });
-                  props.toast("Порты Game Filter сброшены");
-                  await props.onRefresh();
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Сбросить
-            </button>
-          </div>
-        </article>
-        <article className="card windows-service-card">
-          <div className="row">
-            <div>
-              <h3>Служба Windows</h3>
-              <p className="muted">Запускать winws2 как службу zapret вместо обычного процесса.</p>
-            </div>
-            <div className="status-switch">
-            <span className={`pill ${props.snap.settings.run_as_service ? "personal" : ""}`}>
-              {props.snap.settings.run_as_service ? "Вкл" : "Выкл"}
-            </span>
-            <button
-              className={`switch ${props.snap.settings.run_as_service ? "on" : ""}`}
-              onClick={async () => {
-                try {
-                  await api.setRunAsService(!props.snap.settings.run_as_service);
-                  await props.onRefresh();
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              <i />
-            </button>
-            </div>
-          </div>
-        </article>
-        <article className="card">
-          <div className="row">
-            <div>
-              <h3>IPSet Filter</h3>
-              <p className="muted">
-                Режим ipset-all.txt: {props.snap.ipset?.mode ?? "none"} · {props.snap.ipset?.lines ?? 0} строк.
-                {ipsetStatus ? ` ${ipsetStatus}` : ""}
-              </p>
-            </div>
-          </div>
-          <div className="mode-row">
-            {[
-              ["loaded", "Загружен"],
-              ["none", "Выключен"],
-              ["any", "Любой"],
-            ].map(([mode, label]) => (
-              <button
-                key={mode}
-                className={`chip-btn ${props.snap.ipset?.mode === mode ? "on" : ""}`}
-                onClick={async () => {
-                  try {
-                    const state = await api.setIpsetMode(mode);
-                    setIpsetStatus(`Режим ${state.mode}, ${state.lines} строк`);
-                    props.toast("Режим IPSet сохранён");
-                    await props.onRefresh();
-                  } catch (err) {
-                    props.toast(String(err));
-                  }
-                }}
-              >
-                {label}
-              </button>
-            ))}
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                try {
-                  const result = await api.updateIpset();
-                  setIpsetStatus(result.message);
-                  props.toast(result.message);
-                  await props.onRefresh();
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Обновить IPSet
-            </button>
-          </div>
-        </article>
-        <article className="card">
-          <h3>Файл hosts</h3>
-          <p className="muted">{hostsStatus}</p>
-          <div className="mode-row">
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                try {
-                  const result = await api.checkHosts();
-                  setHostsStatus(result.message);
-                  props.toast(result.message);
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Проверить hosts
-            </button>
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                try {
-                  const result = await api.updateHosts();
-                  setHostsStatus(result.message);
-                  props.toast(result.message);
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Обновить hosts
-            </button>
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                try {
-                  await api.openHostsFolder();
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Открыть папку hosts
-            </button>
-          </div>
-        </article>
-        {(props.snap.active_fakes?.files.length ?? 0) > 0 && (
-          <article className="card fakes-card">
-            <h3>Активные фейки</h3>
-            <p className="muted">Текущий файл определяется по SHA-256. Смена применяется при следующем запуске обхода.</p>
-            <div className="port-grid">
-              <label>
-                Discord UDP
-                <select
-                  value={props.snap.active_fakes?.discord ?? ""}
-                  onChange={async (e) => {
-                    if (e.target.value === "свой файл" || e.target.value === "не найден") return;
-                    try {
-                      await api.setActiveFake("discord", e.target.value);
-                      props.toast("Фейк Discord UDP заменён. Применится при следующем запуске обхода.");
-                      await props.onRefresh();
-                    } catch (err) {
-                      props.toast(String(err));
-                    }
-                  }}
-                >
-                  {fakeOptions(props.snap.active_fakes?.discord, props.snap.active_fakes?.files).map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                GameFilter UDP
-                <select
-                  value={props.snap.active_fakes?.game ?? ""}
-                  onChange={async (e) => {
-                    if (e.target.value === "свой файл" || e.target.value === "не найден") return;
-                    try {
-                      await api.setActiveFake("game", e.target.value);
-                      props.toast("Фейк GameFilter UDP заменён. Применится при следующем запуске обхода.");
-                      await props.onRefresh();
-                    } catch (err) {
-                      props.toast(String(err));
-                    }
-                  }}
-                >
-                  {fakeOptions(props.snap.active_fakes?.game, props.snap.active_fakes?.files).map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </article>
+            Включить timestamps
+          </button>
         )}
-        <article className="card diag-card">
-          <div className="diag-head">
-            <div>
-              <h3>Диагностика</h3>
-              <p className="muted">Системные проверки как у Flowseal: BFE, прокси, конфликты, hosts и файлы Aeroway.</p>
-            </div>
-            {checks.length > 0 && (
-              <div className="diag-summary">
-                <span>{checks.length} проверок</span>
-                <span className="ok">{okCount} ОК</span>
-                <span className="warn">{ruCount(warnCount, "предупреждение", "предупреждения", "предупреждений")}</span>
-                <span className="error">{ruCount(errorCount, "ошибка", "ошибки", "ошибок")}</span>
-              </div>
-            )}
-          </div>
+      </div>
+      {confirmCache && (
+        <div className="confirm-box">
+          <p>Discord будет закрыт, затем очистятся Cache, Code Cache и GPUCache.</p>
           <div className="mode-row">
             <button
-              className="btn secondary"
+              className="btn"
               onClick={async () => {
                 try {
-                  setReport(await api.diagnostics());
-                  props.toast("Диагностика завершена");
+                  const result = await api.clearDiscordCache();
+                  setCacheReport(result.text);
+                  props.toast(result.found ? "Кэш Discord очищен" : "Discord не найден");
                 } catch (err) {
                   props.toast(String(err));
+                } finally {
+                  setConfirmCache(false);
                 }
               }}
             >
-              Запустить диагностику
+              Очистить
             </button>
-            <button
-              className="btn secondary"
-              onClick={async () => {
-                const text = diagText || "Нажмите кнопку, чтобы увидеть результат проверки.";
-                try {
-                  await navigator.clipboard.writeText(text);
-                  props.toast("Диагностика скопирована");
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Копировать
-            </button>
-            <button
-              className="btn secondary"
-              onClick={() => setConfirmCache(true)}
-            >
-              Очистить кэш Discord
+            <button className="btn secondary" onClick={() => setConfirmCache(false)}>
+              Отмена
             </button>
           </div>
-          {confirmCache && (
-            <div className="confirm-box">
-              <p>Discord будет закрыт, затем очистятся Cache, Code Cache и GPUCache.</p>
-              <div className="mode-row">
-                <button
-                  className="btn"
-                  onClick={async () => {
-                    try {
-                      const result = await api.clearDiscordCache();
-                      setCacheReport(result.text);
-                      props.toast(result.found ? "Кэш Discord очищен" : "Discord не найден");
-                    } catch (err) {
-                      props.toast(String(err));
-                    } finally {
-                      setConfirmCache(false);
-                    }
-                  }}
-                >
-                  Очистить
-                </button>
-                <button className="btn secondary" onClick={() => setConfirmCache(false)}>
-                  Отмена
-                </button>
+        </div>
+      )}
+      {cacheReport && <pre className="cache-report">{cacheReport}</pre>}
+      {checks.length > 0 ? (
+        <div className="diag-checks">
+          {checks.map((item) => (
+            <article key={item.id} className={`diag-check ${item.status}`}>
+              <span className="diag-icon">{item.status === "ok" ? "✓" : item.status === "warn" ? "⚠" : item.status === "error" ? "✗" : "○"}</span>
+              <div>
+                <strong>{item.name}</strong>
+                <p>{item.summary}</p>
+                {item.detail && <small>{item.detail}</small>}
               </div>
-            </div>
-          )}
-          {cacheReport && <pre className="cache-report">{cacheReport}</pre>}
-          {checks.length > 0 ? (
-            <div className="diag-checks">
-              {checks.map((item) => (
-                <article key={item.id} className={`diag-check ${item.status}`}>
-                  <span className="diag-icon">{item.status === "ok" ? "✓" : item.status === "warn" ? "⚠" : item.status === "error" ? "✗" : "○"}</span>
-                  <div>
-                    <strong>{item.name}</strong>
-                    <p>{item.summary}</p>
-                    {item.detail && <small>{item.detail}</small>}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="muted diag-empty">Нажмите кнопку, чтобы увидеть результат проверки.</p>
-          )}
-        </article>
-      </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="muted diag-empty">Нажмите кнопку, чтобы увидеть результат проверки.</p>
+      )}
     </section>
   );
 }

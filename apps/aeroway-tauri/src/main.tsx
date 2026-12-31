@@ -6,8 +6,8 @@ import "./styles.css";
 
 const tray = new URLSearchParams(window.location.search).get("window") === "tray";
 if (tray) {
-  document.documentElement.classList.add("tray-root");
-  document.body.classList.add("tray-root");
+  document.documentElement.classList.add("tray-root", "tray-mode");
+  document.body.classList.add("tray-root", "tray-mode");
 }
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

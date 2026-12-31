@@ -33,7 +33,7 @@ export function TrayMenu() {
   useEffect(() => {
     const node = rootRef.current;
     if (!node) return;
-    const height = Math.ceil(node.scrollHeight);
+    const height = Math.ceil(node.scrollHeight) + 8;
     void api.resizeTrayMenu(280, height);
   }, [snap, error]);
 

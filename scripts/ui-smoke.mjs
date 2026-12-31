@@ -25,6 +25,7 @@ const pages = [
   ["Тест стратегий", "test"],
   ["Списки", "lists"],
   ["Сервис", "service"],
+  ["Диагностика", "diagnostics"],
   ["Настройки", "settings"],
 ];
 const viewports = [
@@ -151,7 +152,7 @@ async function main() {
           await page.waitForSelector(".page-title", { timeout: 8000 });
         }
         await page.waitForTimeout(350);
-        if (slug === "service") {
+        if (slug === "diagnostics") {
           const run = page.getByRole("button", { name: "Запустить диагностику" });
           if (await run.count()) await run.click();
           await page.waitForTimeout(250);

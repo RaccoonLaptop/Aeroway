@@ -90,19 +90,35 @@ target = ".page-title"
 expected = "Сервис"
 
 [[step]]
-name = "service diagnostics button"
-action = "assert-visible"
-target = "button.btn.secondary"
-
-[[step]]
 name = "service screenshot"
 action = "screenshot"
 path = "artifacts/ui-smoke/pilot-service.png"
 
 [[step]]
-name = "open settings"
+name = "open diagnostics"
 action = "eval"
 script = "document.querySelectorAll('button.nav-btn')[5].click()"
+
+[[step]]
+name = "diagnostics heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Диагностика"
+
+[[step]]
+name = "diagnostics button"
+action = "assert-visible"
+target = "button.btn.secondary"
+
+[[step]]
+name = "diagnostics screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-diagnostics.png"
+
+[[step]]
+name = "open settings"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[6].click()"
 
 [[step]]
 name = "settings heading"

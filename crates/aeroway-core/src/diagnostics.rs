@@ -91,6 +91,24 @@ pub fn run(paths: &AerowayPaths, bypass: BypassStatus) -> DiagnosticReport {
 
 fn collect_checks(paths: &AerowayPaths, bypass: &BypassStatus, winws2_present: bool) -> Vec<DiagnosticCheck> {
     let mut checks = Vec::new();
+
+    #[cfg(windows)]
+    {
+        checks.extend(windows_checks(paths, bypass));
+    }
+    #[cfg(not(windows))]
+    {
+        checks.push(check(
+            "windows-only",
+            "Системные проверки Windows",
+            CheckStatus::Info,
+            "доступны только на Windows",
+            Some("BFE, прокси, TCP timestamps, Secure DNS, hosts и конфликтующие службы проверяются в установленной сборке.".into()),
+        ));
+    }
+
+    #[cfg(not(windows))]
+    checks.push(windivert_files_check(paths));
     checks.push(if admin::is_elevated() {
         check("admin", "Права администратора", CheckStatus::Ok, "есть", None)
     } else {
@@ -102,7 +120,6 @@ fn collect_checks(paths: &AerowayPaths, bypass: &BypassStatus, winws2_present: b
             Some("Обход не сможет открыть WinDivert.".into()),
         )
     });
-
     checks.push(file_check(
         "winws2",
         "Движок winws2.exe",
@@ -128,23 +145,6 @@ fn collect_checks(paths: &AerowayPaths, bypass: &BypassStatus, winws2_present: b
         None,
     ));
     checks.push(bypass_check(bypass));
-    checks.push(windivert_files_check(paths));
-
-    #[cfg(windows)]
-    {
-        checks.extend(windows_checks(paths, bypass));
-    }
-    #[cfg(not(windows))]
-    {
-        checks.push(check(
-            "windows-only",
-            "Системные проверки Windows",
-            CheckStatus::Info,
-            "доступны только на Windows",
-            Some("BFE, прокси, TCP timestamps, hosts и конфликтующие службы проверяются в установленной сборке.".into()),
-        ));
-        let _ = paths;
-    }
     checks
 }
 
@@ -202,15 +202,15 @@ fn windivert_files_check(paths: &AerowayPaths) -> DiagnosticCheck {
         let summary = if hide && !stock {
             "скрытие Monkey активно"
         } else {
-            "штатный WinDivert64.sys на месте"
+            "WinDivert64.sys на месте"
         };
-        check("windivert-files", "Драйвер WinDivert", CheckStatus::Ok, summary, None)
+        check("windivert-files", "WinDivert64.sys", CheckStatus::Ok, summary, None)
     } else {
         check(
             "windivert-files",
-            "Драйвер WinDivert",
+            "WinDivert64.sys",
             CheckStatus::Error,
-            "файлы драйвера не найдены",
+            "файл не найден",
             Some("Нужны WinDivert.dll и WinDivert64.sys либо Monkey64.sys.".into()),
         )
     }
@@ -265,9 +265,11 @@ fn windows_checks(paths: &AerowayPaths, bypass: &BypassStatus) -> Vec<Diagnostic
             |name| name.to_ascii_lowercase().contains("smartbyte"),
             "Отключите SmartByte в services.msc.",
         ),
-        vpn_check(&services),
+        windivert_files_check(paths),
         foreign_bypass_check(paths, bypass, &services),
         windivert_conflict_check(bypass, &services),
+        vpn_check(&services),
+        secure_dns_check(),
         hosts_check(),
         process_conflict_check(bypass, &processes),
     ]
@@ -444,6 +446,64 @@ fn named_conflict_check(
     }
 }
 
+/// Включает TCP timestamps, как быстрое исправление в диагностике Flowseal.
+pub fn enable_tcp_timestamps() -> crate::error::Result<()> {
+    #[cfg(windows)]
+    {
+        let status = crate::hidden_command::hidden_command("netsh")
+            .args(["interface", "tcp", "set", "global", "timestamps=enabled"])
+            .status()
+            .map_err(|err| crate::error::AerowayError::msg(format!("не удалось запустить netsh: {err}")))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(crate::error::AerowayError::msg(
+                "не удалось включить TCP timestamps. Нужны права администратора.",
+            ))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err(crate::error::AerowayError::msg(
+            "включение TCP timestamps доступно только на Windows",
+        ))
+    }
+}
+
+#[cfg(windows)]
+fn secure_dns_check() -> DiagnosticCheck {
+    let output = command_output(
+        "reg",
+        &[
+            "query",
+            r"HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters",
+            "/s",
+        ],
+    );
+    let enabled = output.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains("dohflags") {
+            return false;
+        }
+        lower
+            .split_whitespace()
+            .last()
+            .and_then(|value| value.strip_prefix("0x").and_then(|hex| u32::from_str_radix(hex, 16).ok()).or_else(|| value.parse().ok()))
+            .is_some_and(|flags| flags > 0)
+    });
+    if enabled {
+        check("secure-dns", "Secure DNS", CheckStatus::Ok, "DoH настроен", None)
+    } else {
+        check(
+            "secure-dns",
+            "Secure DNS",
+            CheckStatus::Warn,
+            "системный DoH не найден",
+            Some("Настройте защищённый DNS в браузере или в параметрах Windows.".into()),
+        )
+    }
+}
+
 #[cfg(windows)]
 fn vpn_check(services: &[ServiceInfo]) -> DiagnosticCheck {
     let found: Vec<String> = services
@@ -534,8 +594,17 @@ fn hosts_check() -> DiagnosticCheck {
     match crate::service_tools::read_hosts_file(&path) {
         Ok(file) => {
             let hits = hosts_conflicts(&file.text);
+            let youtube = hits.iter().any(|item| item == "youtube" || item == "youtu.be");
             if hits.is_empty() {
-                check("hosts", "Файл hosts", CheckStatus::Ok, "нет записей Discord/YouTube", None)
+                check("hosts", "Файл hosts", CheckStatus::Ok, "нет записей youtube.com и youtu.be", None)
+            } else if youtube {
+                check(
+                    "hosts",
+                    "Файл hosts",
+                    CheckStatus::Warn,
+                    "есть записи youtube.com или youtu.be",
+                    Some(hits.join(", ")),
+                )
             } else {
                 check(
                     "hosts",

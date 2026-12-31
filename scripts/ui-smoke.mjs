@@ -180,17 +180,21 @@ async function main() {
           if (!strategyCard || strategyCard.width > 408) {
             throw new Error("карточка выбранной стратегии шире 400px");
           }
-          if (!(await page.getByRole("button", { name: "Логи" }).count())) {
-            throw new Error("нет кнопки Логи");
+          if (!(await page.locator(".titlebar .titlebar-logs").count())) {
+            throw new Error("кнопка Логи не стоит в верхней панели");
           }
-          const logsBtn = await page.locator(".status-card .logs-btn").boundingBox();
-          const statusCard = await page.locator(".status-card").boundingBox();
-          if (!logsBtn || !statusCard || logsBtn.width < statusCard.width - 28) {
-            throw new Error("кнопка Логи не растянута на ширину карточки статуса");
+          if (await page.locator(".status-card .logs-btn, .status-card button", { hasText: "Логи" }).count()) {
+            throw new Error("кнопка Логи осталась в нижней карточке сайдбара");
           }
-          if (!(await page.locator(".logs-btn .logs-icon").count())) {
+          if (!(await page.locator(".titlebar-logs .logs-icon").count())) {
             throw new Error("у кнопки Логи нет иконки консоли");
           }
+          if ((await page.locator(".status-links .status-link").count()) !== 3) {
+            throw new Error("в нижней карточке сайдбара нет трёх кнопок ссылок");
+          }
+          await page.locator(".titlebar-logs").click();
+          await page.waitForSelector(".logs-drawer", { timeout: 8000 });
+          await page.locator(".logs-drawer").getByRole("button", { name: "Закрыть" }).click();
           if (!(await page.locator(".home-center").count())) {
             throw new Error("на Главной нет центрирующего блока");
           }

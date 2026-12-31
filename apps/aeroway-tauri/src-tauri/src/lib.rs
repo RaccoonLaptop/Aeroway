@@ -346,14 +346,14 @@ fn show_main_window(app: &AppHandle) {
         .title(title)
         .inner_size(1180.0, 760.0)
         .min_inner_size(980.0, 640.0)
-        .decorations(true);
+        .decorations(false);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone()).unwrap_or_else(|_| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(title)
                 .inner_size(1180.0, 760.0)
                 .min_inner_size(980.0, 640.0)
-                .decorations(true)
+                .decorations(false)
         });
     }
     let _ = builder.build();

@@ -41,6 +41,15 @@ const NAV: { id: Page; label: string; icon: typeof Home }[] = [
 
 const CHECK_SERVICES = ["Discord", "YouTube", "Google", "Cloudflare", "DNS"];
 
+async function windowCommand(action: "minimize" | "toggleMaximize" | "close") {
+  if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const current = getCurrentWindow();
+  if (action === "minimize") await current.minimize();
+  if (action === "toggleMaximize") await current.toggleMaximize();
+  if (action === "close") await current.close();
+}
+
 function GithubMark({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -257,6 +266,32 @@ export default function App() {
 
   return (
     <div className="app">
+      <header className="titlebar" data-tauri-drag-region>
+        <span className="titlebar-name" data-tauri-drag-region>Aeroway</span>
+        <div className="titlebar-actions">
+          <button
+            className="titlebar-logs"
+            data-tauri-drag-region="false"
+            onClick={() => setLogsOpen(true)}
+          >
+            <svg className="logs-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <rect x="1.2" y="2.2" width="11.6" height="9.6" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+              <path d="M3.4 5.3 5.5 7 3.4 8.7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M6.6 8.8h3.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+            Логи
+          </button>
+          <button className="win-btn" data-tauri-drag-region="false" title="Свернуть" aria-label="Свернуть" onClick={() => void windowCommand("minimize")}>
+            <span />
+          </button>
+          <button className="win-btn" data-tauri-drag-region="false" title="Развернуть" aria-label="Развернуть" onClick={() => void windowCommand("toggleMaximize")}>
+            <span className="win-max" />
+          </button>
+          <button className="win-btn close" data-tauri-drag-region="false" title="Закрыть" aria-label="Закрыть" onClick={() => void windowCommand("close")}>
+            <span />
+          </button>
+        </div>
+      </header>
       <aside className="sidebar">
         <div className="brand">
           <img src="/icon.png" alt="Aeroway" />
@@ -282,20 +317,35 @@ export default function App() {
         <div className="status-card">
           <div className="status-line">
             <span className={`status-dot ${snap?.bypass.running ? "on" : ""}`} />
-            {snap?.bypass.running ? "Подключено" : "Отключено"}
+            {snap?.bypass.running ? "Работает" : "Отключено"}
           </div>
           <div className="status-meta">
             {snap?.bypass.strategy_name ?? selectedStrategy?.name ?? "Стратегия не выбрана"}
           </div>
           <div className="status-meta">v{snap?.version ?? "3.0.0"} · winws2</div>
-          <button className="btn secondary logs-btn" onClick={() => setLogsOpen(true)}>
-            <svg className="logs-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-              <rect x="1.2" y="2.2" width="11.6" height="9.6" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.2" />
-              <path d="M3.4 5.3 5.5 7 3.4 8.7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M6.6 8.8h3.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-            </svg>
-            Логи
-          </button>
+          <div className="status-links">
+            {EXTERNAL_LINKS.map((link) => {
+              const Icon = link.icon;
+              const title = link.id === "donate" ? "Поддержать" : link.tip;
+              return (
+                <button
+                  key={link.id}
+                  className={`status-link ${link.id === "donate" ? "donate" : ""}`}
+                  title={title}
+                  aria-label={title}
+                  onClick={async () => {
+                    try {
+                      await api.openUrl(link.url);
+                    } catch (err) {
+                      toast(String(err));
+                    }
+                  }}
+                >
+                  <Icon size={15} />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </aside>
       <main className={`content ${page === "home" ? "content-home" : ""}`}>

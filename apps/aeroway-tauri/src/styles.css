@@ -117,6 +117,15 @@ button { cursor: pointer; }
 }
 .status-line { color: var(--text); margin-bottom: 6px; }
 .status-meta { margin-top: 4px; }
+.logs-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.logs-icon { flex-shrink: 0; }
 .status-dot {
   display: inline-block;
   width: 8px;
@@ -394,13 +403,20 @@ button { cursor: pointer; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .strategy-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .settings-page, .service-page, .lists-page, .fill-page { width: 100%; }
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-content: start;
-  align-items: start;
+.settings-page { overflow: auto; }
+.settings-columns {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
 }
+.settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
+}
+.settings-col .card { height: auto; }
 .status-switch { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .badge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .link-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
@@ -535,7 +551,8 @@ button { cursor: pointer; }
   font-size: 12px;
 }
 @media (max-width: 1100px) {
-  .diag-checks, .settings-grid, .service-columns { grid-template-columns: 1fr; }
+  .diag-checks, .service-columns { grid-template-columns: 1fr; }
+  .settings-columns { flex-direction: column; }
 }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .muted { color: #94a3b8; }
@@ -562,6 +579,11 @@ button { cursor: pointer; }
   border-color: rgba(245, 196, 81, 0.8);
   background: rgba(245, 196, 81, 0.2);
   color: #f8d56b;
+}
+.pill.dpi {
+  border-color: rgba(96, 165, 250, 0.7);
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
 }
 
 label.btn { display: inline-flex; align-items: center; cursor: pointer; }

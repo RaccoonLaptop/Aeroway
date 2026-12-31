@@ -156,6 +156,16 @@ fn open_hosts_folder(state: tauri::State<Arc<AppState>>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_data_folder(state: tauri::State<Arc<AppState>>) -> Result<(), String> {
+    state.engine.open_data_folder().map_err(err_text)
+}
+
+#[tauri::command]
+fn reset_settings(state: tauri::State<Arc<AppState>>) -> Result<(), String> {
+    state.engine.reset_settings().map_err(err_text)
+}
+
+#[tauri::command]
 fn set_active_fake(
     state: tauri::State<Arc<AppState>>,
     kind: String,
@@ -517,6 +527,8 @@ pub fn run() {
             check_hosts,
             update_hosts,
             open_hosts_folder,
+            open_data_folder,
+            reset_settings,
             set_active_fake,
             clear_discord_cache,
             save_user_strategy,

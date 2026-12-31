@@ -106,6 +106,39 @@ function formatUptime(secs: number | null | undefined) {
   return [h, m, s].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
+function modeSlot(progress: TestProgress, kind: "standard" | "dpi") {
+  const slot = kind === "dpi" ? progress.dpi : progress.standard;
+  if (slot) return slot;
+  if ((progress.kind ?? "standard") === kind) {
+    return {
+      finished: progress.finished,
+      cancelled: progress.cancelled,
+      current_strategy: progress.current_strategy,
+      current_index: progress.current_index,
+      total: progress.total,
+      results: progress.results,
+      message: progress.message,
+    };
+  }
+  return {
+    finished: false,
+    cancelled: false,
+    current_strategy: null,
+    current_index: 0,
+    total: 0,
+    results: [] as StrategyTestResult[],
+    message: "",
+  };
+}
+
+function standardResults(progress: TestProgress) {
+  return modeSlot(progress, "standard").results;
+}
+
+function dpiResults(progress: TestProgress) {
+  return modeSlot(progress, "dpi").results;
+}
+
 function badgeText(strategy: Strategy, result?: StrategyTestResult) {
   if (result) {
     const ping = result.avg_ping_ms != null ? ` · ${result.avg_ping_ms} мс` : "";
@@ -118,11 +151,38 @@ function badgeText(strategy: Strategy, result?: StrategyTestResult) {
   return null;
 }
 
-function Badge({ strategy, result }: { strategy: Strategy; result?: StrategyTestResult }) {
-  const text = badgeText(strategy, result);
-  if (!text) return null;
-  const top = Boolean(result?.rank && result.rank <= 3);
-  return <span className={`pill ${strategy.personal && !result ? "personal" : ""} ${top ? "top" : ""}`}>{text}</span>;
+function dpiBadgeText(result?: StrategyTestResult) {
+  if (!result) return null;
+  if (result.dpi_blocked) return "DPI: 16–20";
+  if (result.pass_percent > 0) return "DPI: ОК";
+  return "DPI: 0%";
+}
+
+function strategySummary(standard?: StrategyTestResult, dpi?: StrategyTestResult) {
+  if (standard) {
+    const ping = standard.avg_ping_ms != null ? ` · ${standard.avg_ping_ms} мс` : "";
+    return `${standard.pass_percent}%${ping}`;
+  }
+  return dpiBadgeText(dpi) ?? "Не тестировалась";
+}
+
+function Badge({
+  strategy,
+  standard,
+  dpi,
+}: {
+  strategy: Strategy;
+  standard?: StrategyTestResult;
+  dpi?: StrategyTestResult;
+}) {
+  const text = standard ? badgeText(strategy, standard) : dpi ? dpiBadgeText(dpi) : badgeText(strategy);
+  const top = Boolean(standard?.rank && standard.rank <= 3);
+  return (
+    <>
+      {text && <span className={`pill ${strategy.personal && !standard && !dpi ? "personal" : ""} ${top ? "top" : ""}`}>{text}</span>}
+      {standard && dpi && <span className="pill dpi">{dpiBadgeText(dpi)}</span>}
+    </>
+  );
 }
 
 export default function App() {
@@ -187,7 +247,7 @@ export default function App() {
         toast("Автоподбор отменён. Текущая стратегия не изменена.");
         return;
       }
-      const winner = [...progress.results]
+      const winner = [...(progress.standard?.results ?? progress.results)]
         .filter((row) => row.pass_percent > 0)
         .sort((a, b) => b.pass_percent - a.pass_percent || (a.avg_ping_ms ?? 99999) - (b.avg_ping_ms ?? 99999))[0];
       if (!winner) {
@@ -256,7 +316,12 @@ export default function App() {
             {snap?.bypass.strategy_name ?? selectedStrategy?.name ?? "Стратегия не выбрана"}
           </div>
           <div className="status-meta">v{snap?.version ?? "3.0.0"} · winws2</div>
-          <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => setLogsOpen(true)}>
+          <button className="btn secondary logs-btn" onClick={() => setLogsOpen(true)}>
+            <svg className="logs-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <rect x="1.2" y="2.2" width="11.6" height="9.6" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+              <path d="M3.4 5.3 5.5 7 3.4 8.7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M6.6 8.8h3.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
             Логи
           </button>
         </div>
@@ -300,7 +365,8 @@ export default function App() {
             {page === "strategies" && snap && (
               <StrategiesPage
                 strategies={snap.strategies}
-                results={snap.test.results}
+                results={standardResults(snap.test)}
+                dpiResults={dpiResults(snap.test)}
                 selected={selected}
                 activeId={snap.bypass.strategy_id}
                 onSelect={setSelected}
@@ -349,8 +415,9 @@ function HomePage(props: {
   autopickBusy: boolean;
 }) {
   const running = props.snap.bypass.running;
-  const result = props.selected ? resultFor(props.snap.test.results, props.selected.id) : undefined;
-  const summary = result ? badgeText(props.selected!, result) ?? "Не тестировалась" : "Не тестировалась";
+  const standard = props.selected ? resultFor(standardResults(props.snap.test), props.selected.id) : undefined;
+  const dpi = props.selected ? resultFor(dpiResults(props.snap.test), props.selected.id) : undefined;
+  const summary = props.selected ? strategySummary(standard, dpi) : "Не тестировалась";
   return (
     <section className="home-layout airy">
       <HomeBackdrop snap={props.snap} active />
@@ -374,7 +441,7 @@ function HomePage(props: {
           <span className="muted">Выбранная стратегия</span>
           <div className="row start">
             <strong>{props.selected?.name ?? "Не выбрана"}</strong>
-            {props.selected && <Badge strategy={props.selected} result={result} />}
+            {props.selected && <Badge strategy={props.selected} standard={standard} dpi={dpi} />}
           </div>
           <p className="muted">{summary}</p>
         </div>
@@ -492,6 +559,7 @@ type EditorState = {
 function StrategiesPage(props: {
   strategies: Strategy[];
   results: StrategyTestResult[];
+  dpiResults: StrategyTestResult[];
   selected: string;
   activeId: string | null;
   onSelect: (id: string) => void;
@@ -629,6 +697,7 @@ function StrategiesPage(props: {
         <div className="grid strategy-grid">
           {visible.map((strategy) => {
             const result = resultFor(props.results, strategy.id);
+            const dpi = resultFor(props.dpiResults, strategy.id);
             const chosen = props.selected === strategy.id;
             return (
               <article
@@ -639,16 +708,12 @@ function StrategiesPage(props: {
                   <strong>{strategy.name}</strong>
                   <div className="badge-row">
                     {chosen && <span className="pill personal">Выбрана</span>}
-                    <Badge strategy={strategy} result={result} />
+                    <Badge strategy={strategy} standard={result} dpi={dpi} />
                   </div>
                 </div>
                 <p className="muted">{strategy.description}</p>
                 <div className="row">
-                  <span className="muted">
-                    {result
-                      ? `${result.pass_percent}% · ${result.avg_ping_ms != null ? `${result.avg_ping_ms} мс` : "пинг —"}`
-                      : "Не тестировалась"}
-                  </span>
+                  <span className="muted">{strategySummary(result, dpi)}</span>
                   <div className="card-actions">
                     <button
                       className="icon-btn"
@@ -794,7 +859,6 @@ function TestPage(props: {
   const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("details"));
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
-  const percent = props.progress.total ? Math.round((props.progress.current_index / props.progress.total) * 100) : 0;
   const visible = props.strategies.filter((strategy) => matchesQuery(strategy, query));
 
   const toggle = (id: string) => {
@@ -814,8 +878,22 @@ function TestPage(props: {
       props.toast(String(err));
     }
   };
-  const resultKind = props.progress.results[0]?.kind ?? kind;
-  const showingDpi = resultKind === "dpi";
+  const showingDpi = kind === "dpi";
+  const slot = modeSlot(props.progress, kind);
+  const liveHere = props.progress.running && (props.progress.kind ?? "standard") === kind;
+  const results = liveHere ? props.progress.results : slot.results;
+  const percent = liveHere
+    ? props.progress.total
+      ? Math.round((props.progress.current_index / props.progress.total) * 100)
+      : 0
+    : slot.finished
+      ? 100
+      : slot.total
+        ? Math.round((slot.current_index / slot.total) * 100)
+        : 0;
+  const statusText = liveHere
+    ? `Сейчас: ${props.progress.current_strategy ?? "подготовка"}`
+    : slot.message || "Тест ещё не запускался";
 
   return (
     <section className="fill-page">
@@ -863,11 +941,7 @@ function TestPage(props: {
           <span style={{ width: `${percent}%` }} />
         </div>
         <strong>{percent}%</strong>
-        <span className="muted">
-          {props.progress.running
-            ? `Сейчас: ${props.progress.current_strategy ?? "подготовка"}`
-            : props.progress.message || "Тест ещё не запускался"}
-        </span>
+        <span className="muted">{statusText}</span>
       </div>
       {mode === "custom" && (
         <div className="card pick-panel">
@@ -898,15 +972,12 @@ function TestPage(props: {
           </div>
         </div>
       )}
-      <div className={`card test-main full ${props.progress.results.length > 0 ? "has-results" : ""}`}>
-        {props.progress.results.length > 0 && resultKind !== kind && (
-          <p className="muted">Показаны прошлые результаты режима {showingDpi ? "DPI 16–20 КБ" : "Стандартный"}. Запустите тест, чтобы проверить выбранный режим.</p>
-        )}
-        {props.progress.results.length === 0 ? (
+      <div className={`card test-main full ${results.length > 0 ? "has-results" : ""}`}>
+        {results.length === 0 ? (
           <div className="empty-test">
             <Activity size={28} />
             <h3>Результаты появятся здесь</h3>
-            <p className="muted">{kind === "dpi" ? "Проверяются цели DPI suite v2:" : "Проверяются сервисы:"}</p>
+            <p className="muted">{kind === "dpi" ? "Проверка 16–20 КБ по провайдерам suite.v2.json:" : "Проверяются сервисы:"}</p>
             <div className="service-pills">
               {(kind === "dpi" ? ["Cloudflare", "Akamai", "Hetzner", "Fastly", "Google Cloud"] : CHECK_SERVICES).map((name) => (
                 <span key={name} className="pill">
@@ -927,13 +998,13 @@ function TestPage(props: {
                 <th>Место</th>
                 <th>Стратегия</th>
                 <th>{showingDpi ? "Пройдено проверок" : "Проход по доменам"}</th>
-                <th>{showingDpi ? "Провайдеры" : "Сервисы"}</th>
-                <th>{showingDpi ? "Вердикт" : "Пинг"}</th>
-                <th></th>
+                <th>{showingDpi ? "Провайдеры и вердикт" : "Сервисы"}</th>
+                {!showingDpi && <th>Пинг</th>}
+                <th>Применить</th>
               </tr>
             </thead>
             <tbody>
-              {props.progress.results.map((row) => (
+              {results.map((row) => (
                 <Fragment key={row.strategy_id}>
                 <tr className="result-row" onClick={() => setOpenId((cur) => (cur === row.strategy_id ? null : row.strategy_id))}>
                   <td>{row.rank && row.rank <= 3 && row.pass_percent > 0 ? <span className="pill top">Топ {row.rank}</span> : "—"}</td>
@@ -966,6 +1037,7 @@ function TestPage(props: {
                             </span>
                           );
                         })}
+                        <span className={`svc ${row.dpi_blocked ? "fail" : "ok"}`}>{row.dpi_blocked ? "DPI 16–20" : "OK"}</span>
                       </div>
                     ) : (
                       <div className="svc-dots">
@@ -980,15 +1052,7 @@ function TestPage(props: {
                       </div>
                     )}
                   </td>
-                  <td>
-                    {showingDpi
-                      ? row.dpi_blocked
-                        ? "DPI 16–20"
-                        : "OK"
-                      : row.avg_ping_ms != null
-                        ? `${row.avg_ping_ms} мс`
-                        : "—"}
-                  </td>
+                  {!showingDpi && <td>{row.avg_ping_ms != null ? `${row.avg_ping_ms} мс` : "—"}</td>}
                   <td>
                     <button
                       className="btn"
@@ -1005,7 +1069,7 @@ function TestPage(props: {
                 </tr>
                 {openId === row.strategy_id && (
                   <tr className="detail-row">
-                    <td colSpan={6}>
+                    <td colSpan={showingDpi ? 5 : 6}>
                       <div className={`detail-grid ${showingDpi ? "dpi" : "standard"}`}>
                         <div className="detail-head detail-target">Цель</div>
                         <div className="detail-head detail-status">HTTP</div>
@@ -1626,142 +1690,200 @@ function LogsDrawer(props: { onClose: () => void; toast: (text: string) => void 
   );
 }
 
+function dataPathLabel(snap: Snapshot) {
+  if (snap.data_dir) return snap.data_dir;
+  return snap.preview ? "%LOCALAPPDATA%\\Aeroway-Preview\\data" : "%LOCALAPPDATA%\\Aeroway";
+}
+
 function SettingsPage(props: { snap: Snapshot; toast: (text: string) => void; onRefresh: () => Promise<void> }) {
   const [updateText, setUpdateText] = useState("Проверка ещё не запускалась.");
+  const [confirmReset, setConfirmReset] = useState(false);
   return (
     <section className="fill-page settings-page">
       <h2 className="page-title">Настройки</h2>
       <p className="page-sub">Обновления, автозапуск и сведения о программе.</p>
-      <div className="settings-grid">
-        <article className="card">
-          <div className="row">
-            <h3>Автозапуск с Windows</h3>
-            <div className="status-switch">
-            <span className={`pill ${props.snap.settings.autostart ? "personal" : ""}`}>
-              {props.snap.settings.autostart ? "Вкл" : "Выкл"}
-            </span>
-            <button
-              className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
-              onClick={async () => {
-                try {
-                  await api.setAutostart(!props.snap.settings.autostart);
-                  await props.onRefresh();
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              <i />
-            </button>
-            </div>
-          </div>
-          <p className="muted">Запускать Aeroway вместе с Windows.</p>
-        </article>
-        <article className="card">
-          <h3>Сворачивание в трей</h3>
-          <p className="muted">
-            Кнопка «Свернуть» убирает окно в панель задач. Кнопка «Закрыть» прячет Aeroway в трей и выгружает интерфейс.
-            Клик по значку в трее снова открывает окно.
-          </p>
-        </article>
-        <article className="card">
-          <h3>Резервное копирование</h3>
-          <p className="muted">Сохраняет настройки, пользовательские стратегии и списки *-user.txt в один JSON.</p>
-          <div className="mode-row">
-            <button
-              className="btn"
-              onClick={async () => {
-                try {
-                  const backup = await api.exportBackup();
-                  const blob = new Blob([backup.json], { type: "application/json" });
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement("a");
-                  link.href = url;
-                  link.download = "aeroway-backup.json";
-                  link.click();
-                  URL.revokeObjectURL(url);
-                  props.toast(`Бэкап сохранён: ${backup.path}`);
-                } catch (err) {
-                  props.toast(String(err));
-                }
-              }}
-            >
-              Экспорт настроек
-            </button>
-            <label className="btn secondary">
-              Импорт настроек
-              <input
-                type="file"
-                accept=".json,application/json"
-                hidden
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
+      <div className="settings-columns">
+        <div className="settings-col">
+          <article className="card">
+            <div className="row">
+              <h3>Автозапуск с Windows</h3>
+              <div className="status-switch">
+              <span className={`pill ${props.snap.settings.autostart ? "personal" : ""}`}>
+                {props.snap.settings.autostart ? "Вкл" : "Выкл"}
+              </span>
+              <button
+                className={`switch ${props.snap.settings.autostart ? "on" : ""}`}
+                onClick={async () => {
                   try {
-                    const json = await file.text();
-                    const report = await api.importBackup(json);
+                    await api.setAutostart(!props.snap.settings.autostart);
                     await props.onRefresh();
-                    props.toast(report);
                   } catch (err) {
                     props.toast(String(err));
                   }
                 }}
-              />
-            </label>
-          </div>
-        </article>
-        <article className="card">
-          <h3>Обновления</h3>
-          <p className="muted">Проверка через update.json. Установка только после вашего решения.</p>
-          <button
-            className="btn"
-            onClick={async () => {
-              try {
-                const update = await api.checkUpdate();
-                const text = update ? `Доступна версия ${update.version}` : "Установлена актуальная версия";
-                setUpdateText(text);
-                props.toast(text);
-              } catch (err) {
-                props.toast(String(err));
-              }
-            }}
-          >
-            Проверить обновления
-          </button>
-          <div className="mini-card" style={{ marginTop: 12 }}>
-            <span>Текущая версия</span>
-            <strong>Aeroway {props.snap.version}</strong>
-            <p className="muted">{updateText}</p>
-          </div>
-        </article>
-        <article className="card">
-          <h3>О программе</h3>
-          <p>Aeroway {props.snap.version}</p>
-          <p className="muted">Движок winws2, стратегии Flowseal {props.snap.flowseal}</p>
-          <div className="link-row">
-            {EXTERNAL_LINKS.map((link) => {
-              const Icon = link.icon;
-              return (
-                <button
-                  key={link.id}
-                  className={`link-btn ${link.id === "donate" ? "donate" : ""}`}
-                  title={link.tip}
-                  onClick={async () => {
+              >
+                <i />
+              </button>
+              </div>
+            </div>
+            <p className="muted">Запускать Aeroway вместе с Windows.</p>
+          </article>
+          <article className="card">
+            <h3>Резервное копирование</h3>
+            <p className="muted">Сохраняет настройки, пользовательские стратегии и списки *-user.txt в один JSON.</p>
+            <div className="mode-row">
+              <button
+                className="btn"
+                onClick={async () => {
+                  try {
+                    const backup = await api.exportBackup();
+                    const blob = new Blob([backup.json], { type: "application/json" });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = "aeroway-backup.json";
+                    link.click();
+                    URL.revokeObjectURL(url);
+                    props.toast(`Бэкап сохранён: ${backup.path}`);
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Экспорт настроек
+              </button>
+              <label className="btn secondary">
+                Импорт настроек
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file) return;
                     try {
-                      await api.openUrl(link.url);
+                      const json = await file.text();
+                      const report = await api.importBackup(json);
+                      await props.onRefresh();
+                      props.toast(report);
                     } catch (err) {
                       props.toast(String(err));
                     }
                   }}
-                >
-                  <Icon size={16} />
-                  {link.label}
-                </button>
-              );
-            })}
-          </div>
-        </article>
+                />
+              </label>
+            </div>
+          </article>
+          <article className="card">
+            <h3>О программе</h3>
+            <p>Aeroway {props.snap.version}</p>
+            <p className="muted">Движок winws2, стратегии Flowseal {props.snap.flowseal}</p>
+            <div className="link-row">
+              {EXTERNAL_LINKS.map((link) => {
+                const Icon = link.icon;
+                return (
+                  <button
+                    key={link.id}
+                    className={`link-btn ${link.id === "donate" ? "donate" : ""}`}
+                    title={link.tip}
+                    onClick={async () => {
+                      try {
+                        await api.openUrl(link.url);
+                      } catch (err) {
+                        props.toast(String(err));
+                      }
+                    }}
+                  >
+                    <Icon size={16} />
+                    {link.label}
+                  </button>
+                );
+              })}
+            </div>
+          </article>
+        </div>
+        <div className="settings-col">
+          <article className="card">
+            <h3>Сворачивание в трей</h3>
+            <p className="muted">
+              Кнопка «Свернуть» убирает окно в панель задач. Кнопка «Закрыть» прячет Aeroway в трей и выгружает интерфейс.
+              Клик по значку в трее снова открывает окно.
+            </p>
+          </article>
+          <article className="card">
+            <h3>Обновления</h3>
+            <p className="muted">Проверка через update.json. Установка только после вашего решения.</p>
+            <button
+              className="btn"
+              onClick={async () => {
+                try {
+                  const update = await api.checkUpdate();
+                  const text = update ? `Доступна версия ${update.version}` : "Установлена актуальная версия";
+                  setUpdateText(text);
+                  props.toast(text);
+                } catch (err) {
+                  props.toast(String(err));
+                }
+              }}
+            >
+              Проверить обновления
+            </button>
+            <div className="mini-card" style={{ marginTop: 12 }}>
+              <span>Текущая версия</span>
+              <strong>Aeroway {props.snap.version}</strong>
+              <p className="muted">{updateText}</p>
+            </div>
+          </article>
+          <article className="card">
+            <h3>Файлы и пути</h3>
+            <p className="muted">{dataPathLabel(props.snap)}</p>
+            <div className="mode-row">
+              <button
+                className="btn"
+                onClick={async () => {
+                  try {
+                    await api.openDataFolder();
+                    props.toast("Папка данных открыта");
+                  } catch (err) {
+                    props.toast(String(err));
+                  }
+                }}
+              >
+                Открыть папку данных
+              </button>
+              <button className="btn secondary" onClick={() => setConfirmReset(true)}>
+                Сбросить настройки
+              </button>
+            </div>
+            {confirmReset && (
+              <div className="confirm-box">
+                <p>Настройки вернутся к значениям по умолчанию. Личные стратегии и списки *-user.txt останутся.</p>
+                <div className="mode-row">
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      try {
+                        await api.resetSettings();
+                        await props.onRefresh();
+                        props.toast("Настройки сброшены");
+                      } catch (err) {
+                        props.toast(String(err));
+                      } finally {
+                        setConfirmReset(false);
+                      }
+                    }}
+                  >
+                    Сбросить
+                  </button>
+                  <button className="btn secondary" onClick={() => setConfirmReset(false)}>
+                    Отмена
+                  </button>
+                </div>
+              </div>
+            )}
+          </article>
+        </div>
       </div>
     </section>
   );

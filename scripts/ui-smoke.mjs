@@ -176,6 +176,14 @@ async function main() {
           if (!(await page.getByRole("button", { name: "Логи" }).count())) {
             throw new Error("нет кнопки Логи");
           }
+          const logsBtn = await page.locator(".status-card .logs-btn").boundingBox();
+          const statusCard = await page.locator(".status-card").boundingBox();
+          if (!logsBtn || !statusCard || logsBtn.width < statusCard.width - 28) {
+            throw new Error("кнопка Логи не растянута на ширину карточки статуса");
+          }
+          if (!(await page.locator(".logs-btn .logs-icon").count())) {
+            throw new Error("у кнопки Логи нет иконки консоли");
+          }
           if (!(await page.locator(".home-center").count())) {
             throw new Error("на Главной нет центрирующего блока");
           }
@@ -191,8 +199,25 @@ async function main() {
             throw new Error("карточка макета браузера попала в список проверок");
           }
         }
-        if (slug === "settings" && !(await page.getByRole("button", { name: "Экспорт настроек" }).count())) {
-          throw new Error("в Настройках нет экспорта");
+        if (slug === "settings") {
+          await page.waitForTimeout(2800);
+          if (!(await page.getByRole("button", { name: "Экспорт настроек" }).count())) {
+            throw new Error("в Настройках нет экспорта");
+          }
+          if (!(await page.getByRole("heading", { name: "Файлы и пути" }).count())) {
+            throw new Error("в Настройках нет карточки Файлы и пути");
+          }
+          if (!(await page.getByRole("button", { name: "Открыть папку данных" }).count())) {
+            throw new Error("в Настройках нет кнопки открытия папки данных");
+          }
+          if (!(await page.getByRole("button", { name: "Сбросить настройки" }).count())) {
+            throw new Error("в Настройках нет сброса настроек");
+          }
+          const backup = await page.locator(".settings-col .card", { hasText: "Резервное копирование" }).boundingBox();
+          const about = await page.locator(".settings-col .card", { hasText: "О программе" }).boundingBox();
+          if (!backup || !about || about.y - (backup.y + backup.height) > 24) {
+            throw new Error("между резервным копированием и сведениями о программе остался пустой разрыв");
+          }
         }
         if (slug === "lists") {
           if (!(await page.getByRole("button", { name: "Пользовательские" }).count())) {
@@ -215,21 +240,61 @@ async function main() {
           await page.waitForSelector(".detail-grid", { timeout: 8000 });
           await assertDetailColumns(page, `Тест стратегий ${viewport.tag}`);
           await page.getByRole("button", { name: "DPI 16–20 КБ" }).click();
+          if (await page.locator(".result-row").count()) {
+            throw new Error("после стандартного теста DPI показал чужие результаты");
+          }
+          if (!(await page.getByText("Проверка 16–20 КБ по провайдерам suite.v2.json:").count())) {
+            throw new Error("пустой DPI-режим не показал своё описание");
+          }
+          if ((await page.locator(".progress-wrap strong").innerText()) !== "0%" || !(await page.getByText("Тест ещё не запускался").count())) {
+            throw new Error("незапущенный DPI-режим не показал пустой статус");
+          }
           await page.getByRole("button", { name: "Запустить тест" }).click();
           await page.waitForSelector(".result-row", { timeout: 8000 });
+          if (!(await page.getByRole("columnheader", { name: "Пройдено проверок" }).count())) {
+            throw new Error("DPI-таблица потеряла свои колонки");
+          }
+          if (!(await page.getByRole("columnheader", { name: "Провайдеры и вердикт" }).count())) {
+            throw new Error("DPI-таблица не показала провайдеров и вердикт");
+          }
           if (!(await page.locator(".detail-grid.dpi").count())) {
             await page.locator(".result-row").first().click();
           }
           await page.waitForSelector(".detail-grid.dpi", { timeout: 8000 });
           await assertDetailColumns(page, `Тест DPI ${viewport.tag}`);
           await page.getByRole("button", { name: "Стандартный" }).click();
-          await page.getByRole("button", { name: "Запустить тест" }).click();
-          await page.waitForSelector(".result-row", { timeout: 8000 });
+          if (!(await page.locator(".result-row").count())) {
+            throw new Error("после DPI-теста стандартный режим потерял свои результаты");
+          }
+          if (!(await page.getByRole("columnheader", { name: "Проход по доменам" }).count())) {
+            throw new Error("стандартная таблица потеряла свои колонки");
+          }
+          if (!(await page.getByRole("columnheader", { name: "Сервисы" }).count())) {
+            throw new Error("стандартная таблица не показала сервисы");
+          }
+          if (await page.getByRole("columnheader", { name: "Пройдено проверок" }).count()) {
+            throw new Error("стандартная таблица показала колонки DPI");
+          }
           if (!(await page.locator(".detail-grid.standard").count())) {
             await page.locator(".result-row").first().click();
           }
           await page.waitForSelector(".detail-grid.standard", { timeout: 8000 });
           await assertDetailColumns(page, `Тест стратегий повтор ${viewport.tag}`);
+          await clickNav(page, "Стратегии");
+          await page.waitForSelector(".strategy-grid", { timeout: 8000 });
+          if (!(await page.getByText("Топ 1 · 100%").count()) || !(await page.getByText("DPI: ОК").count())) {
+            throw new Error("карточки стратегий не показали стандартный результат и отдельный маркер DPI");
+          }
+          await clickNav(page, "Главная");
+          await page.waitForSelector(".power-status", { timeout: 8000 });
+          if (!(await page.getByText("Топ 1 · 100%").count()) || !(await page.getByText("DPI: ОК").count())) {
+            throw new Error("Главная не показала стандартный результат и отдельный маркер DPI");
+          }
+          await clickNav(page, "Тест стратегий");
+          if (!(await page.locator(".detail-grid.standard").count())) {
+            await page.locator(".result-row").first().click();
+          }
+          await page.waitForSelector(".detail-grid.standard", { timeout: 8000 });
         }
         await assertLayout(page, `${label} ${viewport.tag}`);
         const file = path.join(outDir, `${slug}-${viewport.tag}.png`);

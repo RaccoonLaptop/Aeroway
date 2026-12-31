@@ -46,6 +46,16 @@ export type StrategyTestResult = {
   checks: TargetCheck[];
 };
 
+export type TestModeProgress = {
+  finished: boolean;
+  cancelled: boolean;
+  current_strategy: string | null;
+  current_index: number;
+  total: number;
+  results: StrategyTestResult[];
+  message: string;
+};
+
 export type TestProgress = {
   running: boolean;
   cancelled: boolean;
@@ -55,6 +65,9 @@ export type TestProgress = {
   total: number;
   results: StrategyTestResult[];
   message: string;
+  kind?: "standard" | "dpi";
+  standard?: TestModeProgress;
+  dpi?: TestModeProgress;
 };
 
 export type Snapshot = {
@@ -73,6 +86,8 @@ export type Snapshot = {
   bypass: BypassStatus;
   youtube_ws: string;
   hide_windivert: boolean;
+  preview?: boolean;
+  data_dir?: string;
   game_filter: {
     mode: string;
     tcp_range: string;
@@ -170,6 +185,8 @@ let mockSnap: Snapshot = {
   bypass: { running: false, strategy_id: null, strategy_name: null, uptime_secs: null },
   youtube_ws: "ws-disorder",
   hide_windivert: false,
+  preview: true,
+  data_dir: "%LOCALAPPDATA%\\Aeroway-Preview\\data",
   game_filter: { mode: "disabled", tcp_range: "1024-65535", udp_range: "1024-65535" },
   ipset: { mode: "none", lines: 1, backup_present: false },
   active_fakes: {
@@ -188,7 +205,23 @@ let mockSnap: Snapshot = {
       bytes_per_second: 180000 + Math.round(420000 * (0.5 + 0.5 * Math.sin(index / 3))),
     })),
   },
-  test: {
+  test: emptyTestProgress(),
+};
+
+function emptyModeProgress() {
+  return {
+    finished: false,
+    cancelled: false,
+    current_strategy: null,
+    current_index: 0,
+    total: 0,
+    results: [] as StrategyTestResult[],
+    message: "",
+  };
+}
+
+function emptyTestProgress(): TestProgress {
+  return {
     running: false,
     cancelled: false,
     finished: false,
@@ -197,8 +230,11 @@ let mockSnap: Snapshot = {
     total: 0,
     results: [],
     message: "",
-  },
-};
+    kind: "standard",
+    standard: emptyModeProgress(),
+    dpi: emptyModeProgress(),
+  };
+}
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const tauri = (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
@@ -213,7 +249,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
   switch (cmd) {
     case "snapshot":
-      if (new URLSearchParams(window.location.search).get("details") && mockSnap.test.results.length === 0) {
+      if (new URLSearchParams(window.location.search).get("details") && (mockSnap.test.standard?.results.length ?? 0) === 0) {
         mockInvoke("run_test");
       }
       return structuredClone(mockSnap) as T;
@@ -271,6 +307,18 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
     case "update_hosts":
       return { updated: true, opened_manual: false, message: "hosts обновлён, резервная копия: hosts.aeroway.bak" } as T;
     case "open_hosts_folder":
+    case "open_data_folder":
+      return undefined as T;
+    case "reset_settings":
+      mockSnap.settings = {
+        last_strategy: "niko-alt11",
+        youtube_ws: "ws-disorder",
+        hide_windivert: false,
+        autostart: false,
+        run_as_service: false,
+      };
+      mockSnap.youtube_ws = "ws-disorder";
+      mockSnap.hide_windivert = false;
       return undefined as T;
     case "set_active_fake": {
       const kind = String(args?.kind ?? "");
@@ -412,15 +460,8 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
       return undefined as T;
     case "run_test": {
       const dpi = String(args?.request && typeof args.request === "object" ? (args.request as { kind?: string }).kind ?? "" : args?.kind ?? "") === "dpi";
-      mockSnap.test = {
-        running: false,
-        cancelled: false,
-        finished: true,
-        current_strategy: null,
-        current_index: 2,
-        total: 2,
-        message: "Тест завершён",
-        results: [
+      const previous = structuredClone(mockSnap.test);
+      const results: StrategyTestResult[] = [
           {
             strategy_id: "niko-alt11",
             strategy_name: "Niko_ALT11",
@@ -471,7 +512,28 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T {
                   { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },
                 ],
           },
-        ],
+      ];
+      const slot = {
+        finished: true,
+        cancelled: false,
+        current_strategy: null,
+        current_index: 2,
+        total: 2,
+        results,
+        message: "Тест завершён",
+      };
+      mockSnap.test = {
+        running: false,
+        cancelled: false,
+        finished: true,
+        current_strategy: null,
+        current_index: 2,
+        total: 2,
+        message: "Тест завершён",
+        results,
+        kind: dpi ? "dpi" : "standard",
+        standard: dpi ? previous.standard ?? emptyModeProgress() : slot,
+        dpi: dpi ? slot : previous.dpi ?? emptyModeProgress(),
       };
       return structuredClone(mockSnap.test) as T;
     }
@@ -523,6 +585,8 @@ export const api = {
   checkHosts: () => invoke<{ current: boolean; message: string }>("check_hosts"),
   updateHosts: () => invoke<{ updated: boolean; opened_manual: boolean; message: string }>("update_hosts"),
   openHostsFolder: () => invoke<void>("open_hosts_folder"),
+  openDataFolder: () => invoke<void>("open_data_folder"),
+  resetSettings: () => invoke<void>("reset_settings"),
   setActiveFake: (kind: string, fakeName: string) => invoke<NonNullable<Snapshot["active_fakes"]>>("set_active_fake", { kind, fakeName }),
   clearDiscordCache: () => invoke<{ found: boolean; lines: string[]; text: string }>("clear_discord_cache"),
   saveUserStrategy: (payload: { id?: string | null; name: string; description: string; args: string[] }) =>

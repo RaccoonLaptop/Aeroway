@@ -306,6 +306,108 @@ fn save_and_load_test_results() {
     assert_eq!(loaded[0].kind, aeroway_core::test_runner::TestKind::Dpi);
 }
 
+fn sample_result(id: &str, kind: aeroway_core::test_runner::TestKind) -> StrategyTestResult {
+    StrategyTestResult {
+        strategy_id: id.into(),
+        strategy_name: id.into(),
+        score: 0,
+        ok_count: 4,
+        fail_count: 0,
+        avg_latency_ms: Some(40),
+        pass_percent: 0,
+        avg_ping_ms: Some(40),
+        rank: None,
+        dpi_blocked: false,
+        kind,
+        checks: vec![],
+    }
+}
+
+#[test]
+fn saving_standard_results_keeps_dpi_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test_results.json");
+    aeroway_core::test_runner::save_results(&path, &[sample_result("dpi-one", aeroway_core::test_runner::TestKind::Dpi)]).unwrap();
+    aeroway_core::test_runner::save_results(&path, &[sample_result("std-one", aeroway_core::test_runner::TestKind::Standard)]).unwrap();
+    let store = aeroway_core::test_runner::load_store(&path);
+    assert_eq!(store.dpi.len(), 1);
+    assert_eq!(store.dpi[0].strategy_id, "dpi-one");
+    assert_eq!(store.standard.len(), 1);
+    assert_eq!(store.standard[0].strategy_id, "std-one");
+}
+
+#[test]
+fn saving_dpi_results_keeps_standard_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test_results.json");
+    aeroway_core::test_runner::save_results(&path, &[sample_result("std-one", aeroway_core::test_runner::TestKind::Standard)]).unwrap();
+    aeroway_core::test_runner::save_results(&path, &[sample_result("dpi-one", aeroway_core::test_runner::TestKind::Dpi)]).unwrap();
+    let store = aeroway_core::test_runner::load_store(&path);
+    assert_eq!(store.standard.len(), 1);
+    assert_eq!(store.standard[0].strategy_id, "std-one");
+    assert_eq!(store.dpi.len(), 1);
+    assert_eq!(store.dpi[0].strategy_id, "dpi-one");
+}
+
+#[test]
+fn legacy_test_results_array_migrates_by_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test_results.json");
+    let legacy = serde_json::json!([
+        {
+            "strategy_id": "std-one",
+            "strategy_name": "std-one",
+            "score": 10,
+            "ok_count": 4,
+            "fail_count": 0,
+            "avg_latency_ms": 40,
+            "kind": "standard",
+            "checks": []
+        },
+        {
+            "strategy_id": "dpi-one",
+            "strategy_name": "dpi-one",
+            "score": 8,
+            "ok_count": 3,
+            "fail_count": 1,
+            "avg_latency_ms": 50,
+            "mode": "dpi",
+            "checks": []
+        }
+    ]);
+    std::fs::write(&path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
+    let store = aeroway_core::test_runner::load_store(&path);
+    assert_eq!(store.standard.len(), 1);
+    assert_eq!(store.standard[0].strategy_id, "std-one");
+    assert_eq!(store.dpi.len(), 1);
+    assert_eq!(store.dpi[0].strategy_id, "dpi-one");
+    assert_eq!(store.dpi[0].kind, aeroway_core::test_runner::TestKind::Dpi);
+}
+
+#[test]
+fn reset_settings_keeps_user_strategies_and_lists() {
+    let (_dir, paths) = isolated_paths();
+    let engine = Engine::load_from(paths.clone()).unwrap();
+    engine.set_autostart(true).unwrap();
+    std::fs::write(paths.lists_dir.join("list-general-user.txt"), "user.example\n").unwrap();
+    std::fs::write(
+        &paths.user_strategies_json,
+        r#"{"strategies":[{"id":"mine","name":"Mine","description":"","args":["--filter-tcp=443"],"personal":true}]}"#,
+    )
+    .unwrap();
+    engine.reset_settings().unwrap();
+    let snap = engine.snapshot().unwrap();
+    assert!(!snap.settings.autostart);
+    assert_eq!(snap.settings.last_strategy, "niko-alt11");
+    assert_eq!(
+        std::fs::read_to_string(paths.lists_dir.join("list-general-user.txt")).unwrap(),
+        "user.example\n"
+    );
+    assert!(std::fs::read_to_string(&paths.user_strategies_json)
+        .unwrap()
+        .contains("mine"));
+}
+
 #[test]
 fn cancel_flag_and_score_helpers() {
     let check = TargetCheck {

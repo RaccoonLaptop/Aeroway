@@ -33,6 +33,8 @@ pub struct AppSnapshot {
     pub bypass: BypassStatus,
     pub youtube_ws: YoutubeWsMode,
     pub hide_windivert: bool,
+    pub preview: bool,
+    pub data_dir: String,
     pub game_filter: GameFilterState,
     pub ipset: crate::service_tools::IpsetState,
     pub active_fakes: crate::service_tools::ActiveFakes,
@@ -85,7 +87,7 @@ impl Engine {
         let game_filter = game_filter::read(&paths.utils_dir);
         let lists = lists::list_files(&paths.lists_dir)?;
         let tests = TestController::new();
-        tests.restore(test_runner::load_results(&paths.test_results_json));
+        tests.restore(test_runner::load_store(&paths.test_results_json));
         let preview = paths.preview;
         Ok(Self {
             inner: Arc::new(Mutex::new(EngineInner {
@@ -118,6 +120,8 @@ impl Engine {
             bypass: self.bypass.status(),
             youtube_ws: inner.settings.youtube_ws,
             hide_windivert: inner.settings.hide_windivert,
+            preview: inner.paths.preview,
+            data_dir: inner.paths.data_dir.to_string_lossy().into_owned(),
             game_filter: inner.game_filter.clone(),
             ipset: crate::service_tools::ipset_state(&inner.paths.lists_dir),
             active_fakes: crate::service_tools::list_active_fakes(&inner.paths.bin_dir),
@@ -291,6 +295,31 @@ impl Engine {
         crate::service_tools::open_hosts_folder()
     }
 
+    /// Открывает актуальную папку данных в проводнике.
+    pub fn open_data_folder(&self) -> Result<()> {
+        let dir = {
+            let inner = self.inner.lock();
+            inner.paths.data_dir.clone()
+        };
+        std::fs::create_dir_all(&dir)?;
+        crate::service_tools::open_data_folder(&dir)
+    }
+
+    /// Сбрасывает settings.json, не трогая личные стратегии и списки *-user.txt.
+    pub fn reset_settings(&self) -> Result<()> {
+        let mut inner = self.inner.lock();
+        let defaults = AppSettings::default();
+        let _ = autostart::set_enabled(false);
+        let _ = windivert::apply_hide(&inner.paths, false);
+        youtube_ws::write_mode(&inner.paths.utils_dir, defaults.youtube_ws)?;
+        inner.settings = defaults;
+        if inner.paths.preview {
+            inner.settings.run_as_service = false;
+        }
+        inner.settings.save(&inner.paths.settings_json)?;
+        Ok(())
+    }
+
     pub fn set_active_fake(&self, kind: &str, fake_name: &str) -> Result<crate::service_tools::ActiveFakes> {
         let inner = self.inner.lock();
         crate::service_tools::replace_active_fake(&inner.paths.bin_dir, kind, fake_name)
@@ -370,9 +399,7 @@ impl Engine {
             )
             .await?;
         let progress = self.tests.progress();
-        if !progress.results.is_empty() {
-            test_runner::save_results(&paths.test_results_json, &progress.results)?;
-        }
+        test_runner::save_store(&paths.test_results_json, &test_runner::store_from_progress(&progress))?;
         Ok(progress)
     }
 

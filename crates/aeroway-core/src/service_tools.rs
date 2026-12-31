@@ -295,6 +295,12 @@ pub fn open_hosts_folder() -> Result<()> {
     Ok(())
 }
 
+/// Открывает папку данных Aeroway в системном проводнике.
+pub fn open_data_folder(path: &Path) -> Result<()> {
+    open_path(path);
+    Ok(())
+}
+
 pub fn hosts_contains_reference(current: &str, reference: &str) -> bool {
     let lines: Vec<&str> = reference
         .lines()

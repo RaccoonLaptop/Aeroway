@@ -675,7 +675,6 @@ pub fn hosts_conflicts(text: &str) -> Vec<String> {
 struct ServiceInfo {
     name: String,
     display: String,
-    running: bool,
     active: bool,
 }
 
@@ -765,7 +764,6 @@ fn query_services() -> Vec<ServiceInfo> {
                 services.push(ServiceInfo {
                     name: wide_ptr_to_string(entry.lpServiceName),
                     display: wide_ptr_to_string(entry.lpDisplayName),
-                    running: state == SERVICE_RUNNING,
                     active: state == SERVICE_RUNNING || state == SERVICE_STOP_PENDING,
                 });
             }

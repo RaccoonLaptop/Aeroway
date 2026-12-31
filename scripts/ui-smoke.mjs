@@ -289,6 +289,20 @@ async function main() {
             throw new Error("карточка макета браузера попала в список проверок");
           }
         }
+        if (slug === "strategies") {
+          await page.locator(".titlebar-logs").click();
+          await page.waitForSelector(".logs-drawer", { timeout: 8000 });
+          const clipped = await page.evaluate(() => {
+            const cards = [...document.querySelectorAll(".strategy-grid .card")];
+            return cards
+              .filter((card) => card.getBoundingClientRect().right > window.innerWidth + 1)
+              .map((card) => (card.textContent || "").trim().slice(0, 40));
+          });
+          if (clipped.length > 0) {
+            throw new Error(`карточки стратегий обрезаны при открытых логах: ${clipped.join(", ")}`);
+          }
+          await page.locator(".logs-drawer").getByRole("button", { name: "Закрыть" }).click();
+        }
         if (slug === "settings") {
           await page.waitForTimeout(2800);
           if (!(await page.getByRole("button", { name: "Экспорт настроек" }).count())) {

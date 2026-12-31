@@ -183,28 +183,30 @@ async fn clear_discord_cache(state: tauri::State<'_, Arc<AppState>>) -> Result<D
 }
 
 #[tauri::command]
-fn save_user_strategy(
-    state: tauri::State<Arc<AppState>>,
+async fn save_user_strategy(
+    state: tauri::State<'_, Arc<AppState>>,
     id: Option<String>,
     name: String,
     description: String,
     args: Vec<String>,
 ) -> Result<Strategy, String> {
-    state
-        .engine
-        .save_user_strategy(id, name, description, args)
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.save_user_strategy(id, name, description, args))
+        .await
+        .map_err(err_text)?
         .map_err(err_text)
 }
 
 #[tauri::command]
-fn duplicate_strategy(
-    state: tauri::State<Arc<AppState>>,
+async fn duplicate_strategy(
+    state: tauri::State<'_, Arc<AppState>>,
     source_id: String,
     new_name: String,
 ) -> Result<Strategy, String> {
-    state
-        .engine
-        .duplicate_strategy(&source_id, &new_name)
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.duplicate_strategy(&source_id, &new_name))
+        .await
+        .map_err(err_text)?
         .map_err(err_text)
 }
 
@@ -219,12 +221,15 @@ fn reset_strategy(state: tauri::State<Arc<AppState>>, id: String) -> Result<Stra
 }
 
 #[tauri::command]
-fn validate_strategy(
-    state: tauri::State<Arc<AppState>>,
+async fn validate_strategy(
+    state: tauri::State<'_, Arc<AppState>>,
     name: String,
     args: Vec<String>,
-) -> StrategyValidation {
-    state.engine.validate_strategy(&name, &args)
+) -> Result<StrategyValidation, String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.validate_strategy(&name, &args))
+        .await
+        .map_err(err_text)
 }
 
 #[tauri::command]

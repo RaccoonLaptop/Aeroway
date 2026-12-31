@@ -552,12 +552,89 @@ fn isolated_paths() -> (tempfile::TempDir, AerowayPaths) {
     paths.data_dir = dir.path().to_path_buf();
     paths.utils_dir = paths.data_dir.clone();
     paths.lists_dir = dir.path().join("lists");
+    paths.bin_dir = dir.path().join("bin");
     paths.user_strategies_json = dir.path().join("user_strategies.json");
     paths.settings_json = dir.path().join("settings.json");
     paths.test_results_json = dir.path().join("test_results.json");
     seed_packaged_lists(&paths.lists_dir);
+    copy_bin_files(&repo_root().join("packaging/zapret/bin"), &paths.bin_dir);
+    install_fake_winws2(&paths.bin_dir, "ok");
     (dir, paths)
 }
+
+fn copy_bin_files(source: &Path, dest: &Path) {
+    std::fs::create_dir_all(dest).unwrap();
+    for entry in std::fs::read_dir(source).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::copy(&path, dest.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+fn install_fake_winws2(bin_dir: &Path, mode: &str) -> PathBuf {
+    let exe = bin_dir.join(if cfg!(windows) { "winws2.exe" } else { "winws2" });
+    std::fs::copy(fake_winws2_binary(), &exe).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(&exe).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&exe, permissions).unwrap();
+    }
+    std::fs::write(bin_dir.join("fake-winws2.mode"), mode).unwrap();
+    exe
+}
+
+fn fake_winws2_binary() -> PathBuf {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BUILT.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("aeroway-fake-winws2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("fake_winws2.rs");
+        std::fs::write(&source, FAKE_WINWS2_SOURCE).unwrap();
+        let exe = dir.join(if cfg!(windows) { "fake-winws2.exe" } else { "fake-winws2" });
+        let status = std::process::Command::new("rustc")
+            .args(["-O", "-o"])
+            .arg(&exe)
+            .arg(&source)
+            .status()
+            .expect("rustc");
+        assert!(status.success(), "не собрался тестовый winws2");
+        exe
+    }).clone()
+}
+
+const FAKE_WINWS2_SOURCE: &str = r#"
+use std::env;
+use std::fs;
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    let exe = env::current_exe().unwrap();
+    let mode = fs::read_to_string(exe.parent().unwrap().join("fake-winws2.mode")).unwrap_or_else(|_| "ok".into());
+    let args: Vec<String> = env::args().skip(1).collect();
+    let dry = args.iter().any(|item| item == "--dry-run");
+    if mode.trim() == "hang" && dry {
+        eprintln!("unknown option --dry-run");
+        std::process::exit(1);
+    }
+    if args.iter().any(|item| item == "--templat" || item.starts_with("--templat=")) {
+        eprintln!("template 'h' not found");
+        std::process::exit(1);
+    }
+    if mode.trim() == "exit" {
+        eprintln!("winws2 failed");
+        std::process::exit(2);
+    }
+    if !dry {
+        let pid_path = exe.parent().unwrap().join("fake-winws2.pid");
+        fs::write(pid_path, std::process::id().to_string()).unwrap();
+        thread::sleep(Duration::from_secs(30));
+    }
+}
+"#;
 
 fn seed_packaged_lists(dest: &Path) {
     std::fs::create_dir_all(dest).unwrap();
@@ -596,6 +673,58 @@ fn diagnostics_returns_structured_russian_checks() {
     assert!(report.lines.iter().all(|line| {
         line.starts_with('✓') || line.starts_with('⚠') || line.starts_with('✗') || line.starts_with('○')
     }));
+}
+
+#[test]
+fn winws2_probe_accepts_valid_args_and_kills_fallback_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = install_fake_winws2(dir.path(), "ok");
+    aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap();
+
+    install_fake_winws2(dir.path(), "hang");
+    let started = std::time::Instant::now();
+    aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    let pid: u32 = std::fs::read_to_string(dir.path().join("fake-winws2.pid")).unwrap().parse().unwrap();
+    assert!(!process_alive(pid), "тестовый winws2 остался запущенным");
+}
+
+#[test]
+fn winws2_probe_reports_template_error_and_nonzero_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = install_fake_winws2(dir.path(), "ok");
+    let err = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--templat=h".into()]).unwrap_err();
+    assert!(err.contains("template 'h' not found"), "{err}");
+
+    install_fake_winws2(dir.path(), "exit");
+    let err = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap_err();
+    assert!(err.contains("winws2 failed") || err.contains("ненулевой"), "{err}");
+}
+
+#[test]
+fn save_rejects_strategy_when_winws2_reports_bad_args() {
+    let (_dir, paths) = isolated_paths();
+    let engine = Engine::load_from(paths.clone()).unwrap();
+    let err = engine
+        .save_user_strategy(None, "Сломанная".into(), "".into(), vec!["--templat=h".into()])
+        .unwrap_err();
+    assert!(err.to_string().contains("template 'h' not found"), "{err}");
+    assert!(load_user_strategies(&paths.user_strategies_json).unwrap().is_empty());
+}
+
+fn process_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}")])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).contains(&pid.to_string())
+    }
 }
 
 #[test]

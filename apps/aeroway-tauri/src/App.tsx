@@ -615,25 +615,30 @@ function StrategiesPage(props: {
   }, [props.strategies]);
 
   const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    if (!editor) return;
-    void api.validateStrategy(editor.name, editor.argsText.split("\n")).then(setValidation).catch(() => undefined);
+    setValidation(null);
   }, [editor?.id, editor?.argsText, editor?.name]);
 
   const checkEditor = async () => {
     if (!editor) return;
-    const report = await api.validateStrategy(editor.name, editor.argsText.split("\n"));
-    setValidation(report);
-    return report;
+    setChecking(true);
+    try {
+      const report = await api.validateStrategy(editor.name, editor.argsText.split("\n"));
+      setValidation(report);
+      return report;
+    } finally {
+      setChecking(false);
+    }
   };
 
   const saveEditor = async () => {
-    if (!editor || editor.mode === "view") return;
+    if (!editor || editor.mode === "view" || checking) return;
     try {
       const report = await checkEditor();
       if (report && !report.ok) {
-        props.toast("Стратегия не сохранена: есть ошибки");
+        props.toast(report.errors[0] ?? "Стратегия не сохранена: есть ошибки");
         return;
       }
       await api.saveUserStrategy({
@@ -782,21 +787,23 @@ function StrategiesPage(props: {
                 />
               </label>
               <p className="muted placeholder-hint">{PLACEHOLDER_HINT}</p>
-              {validation && (
+              {checking && <div className="validate-box">Проверка…</div>}
+              {!checking && validation && (
                 <div className={`validate-box ${validation.ok ? "ok" : "fail"}`}>
                   {validation.ok ? "Стратегия валидна" : validation.errors.join("\n")}
                 </div>
               )}
               <div className="editor-actions">
-                <button className="btn secondary" onClick={() => void checkEditor()}>
+                <button className="btn secondary" disabled={checking} onClick={() => void checkEditor()}>
                   Проверить
                 </button>
-                <button className="btn" onClick={() => void saveEditor()}>
+                <button className="btn" disabled={checking} onClick={() => void saveEditor()}>
                   Сохранить
                 </button>
                 {editor.mode === "edit" && props.strategies.find((item) => item.id === editor.id)?.overridden && (
                   <button
                     className="btn secondary"
+                    disabled={checking}
                     onClick={async () => {
                       if (!editor.id) return;
                       try {
@@ -819,11 +826,11 @@ function StrategiesPage(props: {
                   </button>
                 )}
                 {editor.mode === "edit" && !props.strategies.find((item) => item.id === editor.id)?.builtin && (
-                  <button className="btn danger" onClick={() => void deleteEditor()}>
+                  <button className="btn danger" disabled={checking} onClick={() => void deleteEditor()}>
                     {confirmDelete ? "Точно удалить?" : "Удалить"}
                   </button>
                 )}
-                <button className="btn secondary" onClick={() => setEditor(null)}>
+                <button className="btn secondary" disabled={checking} onClick={() => setEditor(null)}>
                   Отмена
                 </button>
               </div>

@@ -360,6 +360,8 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise
       const nextArgs = ((args?.args as string[]) ?? []).map((item) => item.trim()).filter(Boolean);
       if (!name) throw new Error("укажите название стратегии");
       if (nextArgs.length === 0) throw new Error("добавьте хотя бы один аргумент winws2");
+      const broken = nextArgs.find((item) => item === "--templat" || item.startsWith("--templat="));
+      if (broken) throw new Error("Ошибка winws2: template 'h' not found");
       const id = String(args?.id ?? "").trim() || `user-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "strategy"}`;
       const strategy: Strategy = {
         id,
@@ -445,6 +447,9 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise
       const errors: string[] = [];
       if (!name) errors.push("укажите название стратегии");
       if (nextArgs.length === 0) errors.push("добавьте хотя бы один аргумент winws2");
+      if (nextArgs.some((item) => item === "--templat" || item.startsWith("--templat="))) {
+        errors.push("Ошибка winws2: template 'h' not found");
+      }
       return { ok: errors.length === 0, errors } as T;
     }
     case "reset_strategy": {

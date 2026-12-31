@@ -425,14 +425,7 @@ impl Engine {
         args: Vec<String>,
     ) -> Result<Strategy> {
         let args = clean_args(&args);
-        let inner_paths = self.inner.lock().paths.clone();
-        let report = crate::strategies::validate_strategy(
-            &name,
-            &args,
-            &inner_paths.bin_dir,
-            &inner_paths.lists_dir,
-            &inner_paths.lua_dir,
-        );
+        let report = self.validate_strategy(&name, &args);
         if !report.ok {
             return Err(AerowayError::msg(report.errors.join("; ")));
         }
@@ -503,14 +496,41 @@ impl Engine {
 
     /// Проверяет стратегию и возвращает список ошибок.
     pub fn validate_strategy(&self, name: &str, args: &[String]) -> crate::strategies::StrategyValidation {
-        let inner = self.inner.lock();
-        crate::strategies::validate_strategy(
+        let (paths, ctx) = {
+            let inner = self.inner.lock();
+            (inner.paths.clone(), launch_context(&inner))
+        };
+        let cleaned = clean_args(args);
+        let mut report = crate::strategies::validate_strategy(
             name,
-            args,
-            &inner.paths.bin_dir,
-            &inner.paths.lists_dir,
-            &inner.paths.lua_dir,
-        )
+            &cleaned,
+            &paths.bin_dir,
+            &paths.lists_dir,
+            &paths.lua_dir,
+        );
+        if !report.ok {
+            return report;
+        }
+        let strategy = Strategy {
+            id: String::new(),
+            name: name.trim().to_string(),
+            description: String::new(),
+            tags: Vec::new(),
+            recommended: false,
+            personal: true,
+            editable: true,
+            builtin: false,
+            overridden: false,
+            engine: "winws2".into(),
+            source: "user".into(),
+            args: cleaned,
+        };
+        let expanded = crate::strategies::expand_args(&strategy, &ctx);
+        if let Err(err) = crate::winws_probe::probe_strategy_args(&winws_exe(&paths), &expanded) {
+            report.ok = false;
+            report.errors.push(err);
+        }
+        report
     }
 
     /// Сбрасывает переопределение встроенной стратегии к стандартным аргументам.
@@ -542,6 +562,15 @@ impl Engine {
             inner.settings.save(&inner.paths.settings_json)?;
         }
         Ok(())
+    }
+}
+
+fn winws_exe(paths: &AerowayPaths) -> std::path::PathBuf {
+    let preferred = paths.winws2();
+    if preferred.exists() {
+        preferred
+    } else {
+        paths.bin_dir.join("winws2.exe")
     }
 }
 

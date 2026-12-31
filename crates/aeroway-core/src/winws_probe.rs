@@ -149,11 +149,7 @@ fn interpret(output: &ProbeOutput) -> Result<(), String> {
             .code
             .map(|value| value.to_string())
             .unwrap_or_else(|| "неизвестен".into());
-        let line = first_nonempty(&text).unwrap_or_else(|| format!("код выхода {code}"));
-        return Err(format!("Ошибка winws2: {line}"));
-    }
-    if !output.stderr.trim().is_empty() {
-        let line = first_nonempty(&output.stderr).unwrap_or_else(|| output.stderr.trim().to_string());
+        let line = last_meaningful_line(&text).unwrap_or_else(|| format!("код выхода {code}"));
         return Err(format!("Ошибка winws2: {line}"));
     }
     Ok(())
@@ -176,26 +172,68 @@ fn windivert_permission_only(text: &str) -> bool {
 fn first_problem_line(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
-        .find(|line| {
-            if line.is_empty() {
-                return false;
-            }
-            let lower = line.to_ascii_lowercase();
-            lower.contains("template")
-                || lower.contains("unknown option")
-                || lower.contains("unrecognized")
-                || lower.contains("invalid")
-                || lower.contains("missing")
-                || lower.contains("not found")
-                || lower.contains("failed")
-                || (lower.contains("error") && !lower.contains("windivert"))
-        })
+        .find(|line| is_error_line(line))
         .map(str::to_string)
 }
 
-fn first_nonempty(text: &str) -> Option<String> {
+fn is_error_line(line: &str) -> bool {
+    if line.is_empty() || is_info_line(line) {
+        return false;
+    }
+    let lower = line.to_ascii_lowercase();
+    lower.contains("not found")
+        || lower.contains("invalid")
+        || lower.contains("unknown")
+        || lower.contains("unrecognized")
+        || lower.contains("missing")
+        || lower.contains("syntax")
+        || lower.contains("cannot")
+        || lower.contains("unable")
+        || lower.contains("bad ")
+        || lower.contains("duplicate")
+        || lower.contains("expected")
+        || lower.contains("failed")
+        || (lower.contains("error") && !lower.contains("windivert"))
+}
+
+fn is_info_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("user defined desync template")
+}
+
+fn last_meaningful_line(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
-        .find(|line| !line.is_empty())
+        .rfind(|line| !line.is_empty() && !is_info_line(line))
         .map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{interpret, ProbeOutput};
+
+    fn output(success: bool, code: i32, stderr: &str) -> ProbeOutput {
+        ProbeOutput {
+            success,
+            code: Some(code),
+            stdout: String::new(),
+            stderr: stderr.into(),
+        }
+    }
+
+    #[test]
+    fn informational_stderr_with_exit_zero_is_valid() {
+        let report = interpret(&output(true, 0, "we have 0 user defined desync template(s)\n"));
+        assert!(report.is_ok(), "{report:?}");
+    }
+
+    #[test]
+    fn error_line_wins_over_informational_stderr() {
+        let report = interpret(&output(
+            false,
+            1,
+            "we have 1 user defined desync template(s)\ntemplate 'h' not found\n",
+        ));
+        assert_eq!(report.unwrap_err(), "Ошибка winws2: template 'h' not found");
+    }
 }

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-installers:
-    name: Сборка Aeroway-Setup
+    name: Сборка Aeroway-Setup и Aeroway-Preview-Setup
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -85,20 +85,30 @@ jobs:
           if (-not (Test-Path "$stage/windivert/hide/Monkey64.sys")) { throw "нет пакета Monkey" }
           $catalog = Get-Content "$stage/strategies.json" -Raw
           if ($catalog -notmatch "Niko_ALT11") { throw "в strategies.json нет личной стратегии Niko_ALT11" }
+          $preview = "build/preview-staging"
+          if (Test-Path $preview) { Remove-Item $preview -Recurse -Force }
+          Copy-Item $stage $preview -Recurse
+          Set-Content -Path "$preview/.preview" -Value "preview" -NoNewline
+          if (-not (Test-Path "$preview/.preview")) { throw "нет маркера .preview" }
 
-      - name: Сборка установщика
+      - name: Сборка установщиков
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           & $iscc "installer\Aeroway.iss"
           if ($LASTEXITCODE -ne 0) { throw "не собрался Aeroway-Setup" }
+          & $iscc "/DPreviewBuild" "installer\Aeroway.iss"
+          if ($LASTEXITCODE -ne 0) { throw "не собрался Aeroway-Preview-Setup" }
           Get-ChildItem dist
           if (-not (Test-Path "dist/Aeroway-Setup.exe")) { throw "нет dist/Aeroway-Setup.exe" }
+          if (-not (Test-Path "dist/Aeroway-Preview-Setup.exe")) { throw "нет dist/Aeroway-Preview-Setup.exe" }
 
-      - name: Загрузка установщика
+      - name: Загрузка установщиков
         uses: actions/upload-artifact@v4
         with:
           name: Aeroway-Windows-Installers
-          path: dist/Aeroway-Setup.exe
+          path: |
+            dist/Aeroway-Setup.exe
+            dist/Aeroway-Preview-Setup.exe
           if-no-files-found: error

@@ -16,6 +16,7 @@
 - Тест стратегий написан на Rust (`tokio` + `reqwest`): HTTPS/TLS, ping, кнопка «Стоп», сортировка лучших результатов.
 - YouTube WS по умолчанию `ws-disorder`. Скрытие WinDivert / служба `Monkey` по умолчанию выключены.
 - Настройки и `test_results.json` хранятся в `%LOCALAPPDATA%\Aeroway`.
+- Тестовая сборка ставится рядом: `%LOCALAPPDATA%\Aeroway-Preview`, данные — в `%LOCALAPPDATA%\Aeroway-Preview\data`.
 
 ## Сборка
 
@@ -26,7 +27,7 @@ cd apps/aeroway-tauri && npm ci && npm run build
 cargo build -p aeroway-tauri --release
 ```
 
-Windows-установщик собирает workflow `.github/workflows/windows-installers.yml`: `Aeroway-Setup.exe`. После установки программа лежит в `%LOCALAPPDATA%\Aeroway\Aeroway.exe`.
+Windows-установщики собирает workflow `.github/workflows/windows-installers.yml`: продакшн `Aeroway-Setup.exe` и тестовый `Aeroway-Preview-Setup.exe`. Продакшн ставится в `%LOCALAPPDATA%\Aeroway\Aeroway.exe`. Preview ставится в `%LOCALAPPDATA%\Aeroway-Preview` и не трогает глобальную установку Aeroway.
 
 ## Лицензия
 

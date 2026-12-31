@@ -487,3 +487,28 @@ fn deleting_selected_user_strategy_falls_back_to_niko() {
     engine.delete_user_strategy(&created.id).unwrap();
     assert_eq!(engine.snapshot().unwrap().settings.last_strategy, "niko-alt11");
 }
+
+#[test]
+fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
+    let install = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    fs_write_preview_install(install.path());
+    std::env::set_var("AEROWAY_DATA_DIR", data.path());
+    let paths = AerowayPaths::from_install_dir(install.path().to_path_buf()).unwrap();
+    std::env::remove_var("AEROWAY_DATA_DIR");
+    assert!(paths.preview);
+    assert_eq!(paths.data_dir, data.path());
+    assert_eq!(paths.settings_json, data.path().join("settings.json"));
+    assert_eq!(paths.test_results_json, data.path().join("test_results.json"));
+    assert_eq!(paths.user_strategies_json, data.path().join("user_strategies.json"));
+    assert_eq!(paths.lists_dir, data.path().join("lists"));
+    assert!(paths.lists_dir.join("list-general.txt").exists());
+    assert!(!paths.data_dir.ends_with("Aeroway"));
+}
+
+fn fs_write_preview_install(root: &std::path::Path) {
+    std::fs::create_dir_all(root.join("lists")).unwrap();
+    std::fs::write(root.join("strategies.json"), "{\"version\":\"3\",\"engine\":\"winws2\",\"strategies\":[]}").unwrap();
+    std::fs::write(root.join("lists").join("list-general.txt"), "example.com\n").unwrap();
+    std::fs::write(root.join(".preview"), "preview").unwrap();
+}

@@ -158,8 +158,22 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let title = if aeroway_core::paths::preview_marker_present(&exe_dir)
+        || std::env::var("AEROWAY_DATA_DIR")
+            .ok()
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
+    {
+        "Aeroway Preview"
+    } else {
+        "Aeroway"
+    };
     let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Aeroway")
+        .title(title)
         .inner_size(1180.0, 760.0)
         .min_inner_size(980.0, 640.0)
         .decorations(true)

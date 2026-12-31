@@ -18,6 +18,15 @@ pub struct AerowayPaths {
     pub user_strategies_json: PathBuf,
     pub settings_json: PathBuf,
     pub test_results_json: PathBuf,
+    /// Тестовая side-by-side сборка: данные не пишутся в `%LOCALAPPDATA%\Aeroway`.
+    pub preview: bool,
+}
+
+/// Куда писать пользовательские данные.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataLayout {
+    pub data_dir: PathBuf,
+    pub preview: bool,
 }
 
 impl AerowayPaths {
@@ -31,10 +40,14 @@ impl AerowayPaths {
     }
 
     pub fn from_install_dir(install_dir: PathBuf) -> Result<Self> {
-        let data_dir = dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("Aeroway");
-        fs::create_dir_all(&data_dir)?;
+        let local = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
+        let layout = resolve_data_layout(
+            &install_dir,
+            &local,
+            preview_marker_present(&install_dir),
+            env::var("AEROWAY_DATA_DIR").ok().as_deref(),
+        );
+        fs::create_dir_all(&layout.data_dir)?;
 
         let engine_dir = first_existing(&[
             install_dir.join("zapret"),
@@ -55,25 +68,36 @@ impl AerowayPaths {
         ])
         .unwrap_or_else(|| install_dir.join("strategies.json"));
 
-        let lists_dir = first_existing(&[
+        let packaged_lists = first_existing(&[
             install_dir.join("lists"),
             install_dir.join("packaging").join("lists"),
         ])
         .unwrap_or_else(|| install_dir.join("lists"));
 
+        let lists_dir = if layout.preview {
+            layout.data_dir.join("lists")
+        } else {
+            packaged_lists.clone()
+        };
+
+        if layout.preview {
+            seed_preview_lists(&packaged_lists, &lists_dir)?;
+        }
+
         Ok(Self {
             bin_dir: engine_dir.join("bin"),
             lists_dir,
             lua_dir: engine_dir.join("lua"),
-            utils_dir: data_dir.clone(),
-            user_strategies_json: data_dir.join("user_strategies.json"),
-            settings_json: data_dir.join("settings.json"),
-            test_results_json: data_dir.join("test_results.json"),
+            utils_dir: layout.data_dir.clone(),
+            user_strategies_json: layout.data_dir.join("user_strategies.json"),
+            settings_json: layout.data_dir.join("settings.json"),
+            test_results_json: layout.data_dir.join("test_results.json"),
             install_dir,
-            data_dir,
+            data_dir: layout.data_dir,
             engine_dir,
             windivert_dir,
             strategies_json,
+            preview: layout.preview,
         })
     }
 
@@ -88,6 +112,42 @@ impl AerowayPaths {
         ensure_user_lists(&self.lists_dir)?;
         Ok(())
     }
+}
+
+/// Выбирает каталог данных: продакшн `%LOCALAPPDATA%\Aeroway` или изолированный Preview.
+pub fn resolve_data_layout(
+    install_dir: &Path,
+    local_app_data: &Path,
+    preview_marker: bool,
+    data_dir_override: Option<&str>,
+) -> DataLayout {
+    if let Some(custom) = data_dir_override.map(str::trim).filter(|value| !value.is_empty()) {
+        return DataLayout {
+            data_dir: PathBuf::from(custom),
+            preview: true,
+        };
+    }
+    if preview_marker || install_dir.join(".preview").exists() {
+        return DataLayout {
+            data_dir: local_app_data.join("Aeroway-Preview").join("data"),
+            preview: true,
+        };
+    }
+    DataLayout {
+        data_dir: local_app_data.join("Aeroway"),
+        preview: false,
+    }
+}
+
+/// Маркер `.preview` рядом с exe или в каталоге установки.
+pub fn preview_marker_present(install_dir: &Path) -> bool {
+    if install_dir.join(".preview").exists() {
+        return true;
+    }
+    env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(".preview").exists()))
+        .unwrap_or(false)
 }
 
 fn find_install_dir(start: &Path) -> Result<PathBuf> {
@@ -110,6 +170,27 @@ fn find_install_dir(start: &Path) -> Result<PathBuf> {
 
 fn first_existing(candidates: &[PathBuf]) -> Option<PathBuf> {
     candidates.iter().find(|p| p.exists()).cloned()
+}
+
+fn seed_preview_lists(source: &Path, dest: &Path) -> Result<()> {
+    fs::create_dir_all(dest)?;
+    if !source.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(source)? {
+        let path = entry?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("txt") {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let target = dest.join(name);
+        if !target.exists() {
+            fs::copy(&path, &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Создаёт пользовательские списки, если их ещё нет.
@@ -135,4 +216,50 @@ fn write_if_missing(path: &Path, contents: &str) -> Result<()> {
         fs::write(path, contents)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_data_layout;
+    use std::path::Path;
+
+    #[test]
+    fn production_keeps_global_aeroway_data_dir() {
+        let layout = resolve_data_layout(
+            Path::new("/opt/Aeroway"),
+            Path::new("/tmp/local"),
+            false,
+            None,
+        );
+        assert!(!layout.preview);
+        assert_eq!(layout.data_dir, Path::new("/tmp/local/Aeroway"));
+    }
+
+    #[test]
+    fn preview_marker_uses_isolated_data_dir() {
+        let layout = resolve_data_layout(
+            Path::new("/opt/Aeroway-Preview"),
+            Path::new("/tmp/local"),
+            true,
+            None,
+        );
+        assert!(layout.preview);
+        assert_eq!(
+            layout.data_dir,
+            Path::new("/tmp/local/Aeroway-Preview/data")
+        );
+        assert_ne!(layout.data_dir, Path::new("/tmp/local/Aeroway"));
+    }
+
+    #[test]
+    fn data_dir_override_isolates_preview_storage() {
+        let layout = resolve_data_layout(
+            Path::new("/opt/Aeroway"),
+            Path::new("/tmp/local"),
+            false,
+            Some("/tmp/custom-preview"),
+        );
+        assert!(layout.preview);
+        assert_eq!(layout.data_dir, Path::new("/tmp/custom-preview"));
+    }
 }

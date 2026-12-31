@@ -165,6 +165,83 @@ async function assertLayout(page, label) {
   }
 }
 
+async function assertStrategyEditor(page, viewport) {
+  const card = page.locator(".strategy-grid .card", { hasText: "Niko_ALT11" }).first();
+  await card.getByTitle("Редактор").click();
+  await page.waitForSelector(".strategy-editor", { timeout: 8000 });
+  await page.waitForTimeout(250);
+  const report = await page.evaluate(() => {
+    const modal = document.querySelector(".strategy-editor");
+    const highlight = document.querySelector(".syntax-highlight");
+    const area = document.querySelector("textarea.strategy-args");
+    const hint = document.querySelector(".placeholder-hint");
+    const gutter = document.querySelector(".syntax-gutter");
+    if (!modal || !highlight || !area || !hint || !gutter) {
+      return { error: "редактор стратегии не собрал нужные узлы" };
+    }
+    const viewportHeight = window.innerHeight;
+    const modalBox = modal.getBoundingClientRect();
+    const buttons = [...document.querySelectorAll(".editor-actions button")].map((button) => {
+      const box = button.getBoundingClientRect();
+      return {
+        text: (button.textContent || "").trim(),
+        inside: box.top >= 0 && box.bottom <= viewportHeight && box.height > 0,
+      };
+    });
+    const hintBox = hint.getBoundingClientRect();
+    const highlightText = highlight.textContent ?? "";
+    const areaText = area.value;
+    const normalizedHighlight = highlightText.endsWith("\n") ? highlightText.slice(0, -1) : highlightText;
+    const normalizedArea = areaText.endsWith("\n") ? areaText.slice(0, -1) : areaText;
+    const required = ["--lua-init=", "--template=", "--import=", "--hostlist="];
+    const visible = highlightText;
+    area.scrollTop = 48;
+    area.dispatchEvent(new Event("scroll"));
+    return {
+      modalBottom: modalBox.bottom,
+      viewportHeight,
+      buttons,
+      hintInside: hintBox.top >= 0 && hintBox.bottom <= viewportHeight,
+      sameText: normalizedHighlight === normalizedArea,
+      missingDash: required.filter((token) => !visible.includes(token)),
+      gutterScroll: gutter.scrollTop,
+      highlightScroll: highlight.scrollTop,
+      areaScroll: area.scrollTop,
+    };
+  });
+  if (report.error) throw new Error(`${viewport.tag}: ${report.error}`);
+  if (report.modalBottom > report.viewportHeight + 1) {
+    throw new Error(`${viewport.tag}: редактор стратегии выходит за нижний край окна`);
+  }
+  const hidden = report.buttons.filter((button) => !button.inside).map((button) => button.text);
+  if (hidden.length > 0) {
+    throw new Error(`${viewport.tag}: кнопки редактора вне окна: ${hidden.join(", ")}`);
+  }
+  for (const name of ["Проверить", "Сохранить", "Отмена"]) {
+    if (!report.buttons.some((button) => button.text === name && button.inside)) {
+      throw new Error(`${viewport.tag}: в редакторе не видна кнопка ${name}`);
+    }
+  }
+  if (!report.hintInside) {
+    throw new Error(`${viewport.tag}: строка плейсхолдеров редактора вне окна`);
+  }
+  if (!report.sameText) {
+    throw new Error(`${viewport.tag}: подсветка синтаксиса не совпадает с текстом редактора`);
+  }
+  if (report.missingDash.length > 0) {
+    throw new Error(`${viewport.tag}: в подсветке пропали ${report.missingDash.join(", ")}`);
+  }
+  if (report.gutterScroll !== report.areaScroll || report.highlightScroll !== report.areaScroll) {
+    throw new Error(`${viewport.tag}: скролл номеров строк, подсветки и текста разъехался`);
+  }
+  await page.screenshot({
+    path: path.join(outDir, `strategy-editor-${viewport.tag}.png`),
+    fullPage: false,
+  });
+  await page.locator(".strategy-editor").getByRole("button", { name: "Отмена" }).click();
+  await page.waitForSelector(".strategy-editor", { state: "detached", timeout: 8000 });
+}
+
 async function main() {
   const { chromium } = loadPlaywright();
   await mkdir(outDir, { recursive: true });
@@ -335,6 +412,9 @@ async function main() {
           const chosen = page.getByRole("button", { name: "✓ Выбрана" });
           if (!(await chosen.count()) || !(await chosen.first().isDisabled())) {
             throw new Error("выбранная стратегия не помечена спокойной кнопкой");
+          }
+          if (viewport.tag === "1280x800" || viewport.tag === "960x620") {
+            await assertStrategyEditor(page, viewport);
           }
         }
         if (slug === "test") {

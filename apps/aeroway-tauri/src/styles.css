@@ -996,8 +996,8 @@ textarea, input, select {
 }
 .strategy-editor {
   width: min(760px, 100%);
-  max-height: calc(100% - 24px);
-  overflow: auto;
+  max-height: 88vh;
+  overflow: hidden;
   background: #0d2240;
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -1009,11 +1009,18 @@ textarea, input, select {
 }
 .strategy-editor h3 { margin: 0; color: #f8fafc; }
 .strategy-editor label { display: flex; flex-direction: column; gap: 6px; color: #c9b896; font-size: 13px; }
-.strategy-args { min-height: 220px; }
+.strategy-editor label:has(.syntax-wrap) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.strategy-args { min-height: 0; }
 .syntax-wrap {
   position: relative;
   display: flex;
-  min-height: 220px;
+  flex: 1 1 auto;
+  height: clamp(160px, 32vh, 320px);
+  min-height: 160px;
+  max-height: 320px;
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
@@ -1021,6 +1028,8 @@ textarea, input, select {
 }
 .syntax-gutter {
   flex: 0 0 42px;
+  align-self: stretch;
+  min-height: 0;
   margin: 0;
   padding: 10px 0;
   overflow: hidden;
@@ -1033,6 +1042,7 @@ textarea, input, select {
   font-family: Consolas, "Courier New", monospace;
   font-size: 13px;
   line-height: 1.45;
+  letter-spacing: 0;
   white-space: pre;
 }
 .syntax-gutter-line {
@@ -1049,7 +1059,8 @@ textarea, input, select {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 220px;
+  min-height: 0;
+  height: 100%;
 }
 .syntax-input::selection, .strategy-editor textarea::selection, .mono::selection {
   background: rgba(244, 198, 79, 0.28);
@@ -1058,12 +1069,16 @@ textarea, input, select {
 .syntax-highlight, .syntax-input {
   margin: 0;
   width: 100%;
-  min-height: 220px;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
   font-family: Consolas, "Courier New", monospace;
   font-size: 13px;
   line-height: 1.45;
+  letter-spacing: 0;
   padding: 10px;
   white-space: pre;
+  word-break: normal;
   overflow: auto;
   tab-size: 2;
   border: 0;
@@ -1075,6 +1090,7 @@ textarea, input, select {
   pointer-events: none;
   color: #f4e7c6;
   background: transparent;
+  overflow: hidden;
 }
 .syntax-input {
   position: relative;
@@ -1082,7 +1098,7 @@ textarea, input, select {
   background: transparent;
   color: transparent;
   caret-color: #f8fafc;
-  resize: vertical;
+  resize: none;
 }
 .tok-flag { color: #5eead4; }
 .tok-new { color: #f5c451; font-weight: 700; }
@@ -1191,8 +1207,12 @@ body.tray-mode::before, body.tray-mode::after { display: none; }
   background: #0a1c34;
 }
 .confirm-box p { margin: 0 0 8px; }
-.placeholder-hint { margin: 0; font-size: 12px; }
-.editor-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.placeholder-hint { margin: 0; font-size: 12px; flex: 0 0 auto; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: 10px; flex: 0 0 auto; }
+.strategy-editor h3,
+.strategy-editor label,
+.strategy-editor .validate-box { flex: 0 0 auto; }
+.strategy-editor label:has(.syntax-wrap) { flex: 1 1 auto; }
 .toast-wrap { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 20; }
 .toast { background: var(--surface); border: 1px solid var(--accent); color: var(--text); padding: 12px 14px; border-radius: 12px; min-width: 240px; }
 .status-dot.on { animation: status-pulse 1.8s ease-in-out infinite; }

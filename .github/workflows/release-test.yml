@@ -38,17 +38,17 @@ jobs:
           cache: npm
           cache-dependency-path: apps/aeroway-tauri/package-lock.json
 
-      - name: cargo test
-        run: cargo test --workspace --locked
-
-      - name: cargo clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
       - name: Сборка фронтенда
         working-directory: apps/aeroway-tauri
         run: |
           npm ci
           npm run build
+
+      - name: cargo test
+        run: cargo test --workspace --locked
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: UI smoke и скриншоты
         working-directory: apps/aeroway-tauri

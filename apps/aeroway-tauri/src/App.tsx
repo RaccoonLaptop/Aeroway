@@ -649,8 +649,12 @@ function StrategiesPage(props: {
                     >
                       <Pencil size={16} />
                     </button>
-                    <button className="btn" onClick={() => props.onApply(strategy.id)}>
-                      Выбрать
+                    <button
+                      className={`btn ${chosen ? "chosen" : ""}`}
+                      disabled={chosen}
+                      onClick={() => props.onApply(strategy.id)}
+                    >
+                      {chosen ? "✓ Выбрана" : "Выбрать"}
                     </button>
                   </div>
                 </div>
@@ -994,28 +998,22 @@ function TestPage(props: {
                 {openId === row.strategy_id && (
                   <tr className="detail-row">
                     <td colSpan={6}>
-                      <table className="detail-table">
-                        <thead>
-                          <tr>
-                            <th>Цель</th>
-                            <th>HTTP</th>
-                            <th>TLS 1.2</th>
-                            <th>TLS 1.3</th>
-                            {!showingDpi && <th>Ping</th>}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {row.checks.map((check) => (
-                            <tr key={check.key}>
-                              <td>{check.key}</td>
-                              <td className={statusClass(check.http)}>{check.http ?? "—"}</td>
-                              <td className={statusClass(check.tls12)}>{check.tls12 ?? "—"}</td>
-                              <td className={statusClass(check.tls13)}>{check.tls13 ?? "—"}</td>
-                              {!showingDpi && <td>{check.ping_ms != null ? `${check.ping_ms} мс` : "—"}</td>}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                      <div className={`detail-grid ${showingDpi ? "dpi" : "standard"}`}>
+                        <div className="detail-head detail-target">Цель</div>
+                        <div className="detail-head detail-status">HTTP</div>
+                        <div className="detail-head detail-status">TLS 1.2</div>
+                        <div className="detail-head detail-status">TLS 1.3</div>
+                        {!showingDpi && <div className="detail-head detail-status">Ping</div>}
+                        {row.checks.map((check) => (
+                          <Fragment key={check.key}>
+                            <div className="detail-target" title={check.key}>{check.key}</div>
+                            <div className={`detail-status ${statusClass(check.http)}`}>{check.http ?? "—"}</div>
+                            <div className={`detail-status ${statusClass(check.tls12)}`}>{check.tls12 ?? "—"}</div>
+                            <div className={`detail-status ${statusClass(check.tls13)}`}>{check.tls13 ?? "—"}</div>
+                            {!showingDpi && <div className="detail-status">{check.ping_ms != null ? `${check.ping_ms} мс` : "—"}</div>}
+                          </Fragment>
+                        ))}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -1030,10 +1028,11 @@ function TestPage(props: {
 }
 
 function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
-  const [name, setName] = useState(props.names[0] ?? "list-general-user.txt");
+  const [name, setName] = useState(props.names.find((item) => item.endsWith("-user.txt")) ?? props.names[0] ?? "list-general-user.txt");
   const [text, setText] = useState("");
   const [saved, setSaved] = useState("");
   const [query, setQuery] = useState("");
+  const [listFilter, setListFilter] = useState<"all" | "user" | "system">("all");
   useEffect(() => {
     api
       .readList(name)
@@ -1043,7 +1042,10 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
       })
       .catch((err) => props.toast(String(err)));
   }, [name]);
-  const visibleNames = props.names.filter((item) => item.toLowerCase().includes(query.toLowerCase()));
+  const visibleNames = [...props.names]
+    .filter((item) => item.toLowerCase().includes(query.toLowerCase()))
+    .filter((item) => listFilter === "all" || (listFilter === "user" ? item.endsWith("-user.txt") : !item.endsWith("-user.txt")))
+    .sort((a, b) => Number(b.endsWith("-user.txt")) - Number(a.endsWith("-user.txt")) || a.localeCompare(b, "ru"));
   const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
   return (
     <section className="fill-page lists-page">
@@ -1053,10 +1055,16 @@ function ListsPage(props: { names: string[]; toast: (text: string) => void }) {
         <Search size={16} />
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск файла списка" />
       </div>
+      <div className="segment list-filter">
+        <button className={listFilter === "all" ? "on" : ""} onClick={() => setListFilter("all")}>Все</button>
+        <button className={listFilter === "user" ? "on" : ""} onClick={() => setListFilter("user")}>Пользовательские</button>
+        <button className={listFilter === "system" ? "on" : ""} onClick={() => setListFilter("system")}>Системные</button>
+      </div>
       <div className="tabs">
         {visibleNames.map((item) => (
-          <button key={item} className={`chip-btn ${name === item ? "on" : ""}`} onClick={() => setName(item)}>
+          <button key={item} className={`chip-btn ${name === item ? "on" : ""} ${item.endsWith("-user.txt") ? "user-list" : ""}`} onClick={() => setName(item)}>
             {item}
+            {item.endsWith("-user.txt") && <span className="list-badge">свой</span>}
           </button>
         ))}
       </div>
@@ -1434,6 +1442,7 @@ function DiagnosticsPage(props: { toast: (text: string) => void }) {
   const warnCount = checks.filter((item) => item.status === "warn").length;
   const errorCount = checks.filter((item) => item.status === "error").length;
   const timestampsOff = checks.some((item) => item.id === "tcp-timestamps" && item.status !== "ok");
+  const hostsNeedsUpdate = checks.some((item) => item.id === "hosts" && (item.status === "warn" || item.status === "error"));
   return (
     <section className="diagnostics-page">
       <div className="diag-head">
@@ -1498,6 +1507,22 @@ function DiagnosticsPage(props: { toast: (text: string) => void }) {
             }}
           >
             Включить timestamps
+          </button>
+        )}
+        {hostsNeedsUpdate && (
+          <button
+            className="btn"
+            onClick={async () => {
+              try {
+                const result = await api.updateHosts();
+                setReport(await api.diagnostics());
+                props.toast(result.message);
+              } catch (err) {
+                props.toast(String(err));
+              }
+            }}
+          >
+            Обновить hosts
           </button>
         )}
       </div>

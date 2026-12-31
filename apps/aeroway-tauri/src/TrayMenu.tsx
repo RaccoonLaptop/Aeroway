@@ -66,7 +66,8 @@ export function TrayMenu() {
         Стратегия
         <div className={`tray-select ${open ? "open" : ""}`}>
           <button className="tray-select-btn" onClick={() => setOpen((value) => !value)}>
-            {selectedName}
+            <span>{selectedName}</span>
+            <span className="tray-select-arrow">{open ? "▴" : "▾"}</span>
           </button>
           {open && (
             <div className="tray-select-list">

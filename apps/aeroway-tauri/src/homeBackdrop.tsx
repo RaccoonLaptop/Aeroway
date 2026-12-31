@@ -125,7 +125,7 @@ function drawRateChart(
 ) {
   if (width < 160 || height < 80) return;
   const inset = 16;
-  const band = Math.min(96, Math.max(68, height * 0.12));
+  const band = Math.min(132, Math.max(120, height * 0.16));
   const plotLeft = inset;
   const plotRight = width - 78;
   const plotBottom = height - inset - 14;

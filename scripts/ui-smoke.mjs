@@ -98,6 +98,28 @@ async function clickNav(page, label) {
   throw new Error(`Не найдена вкладка ${label}`);
 }
 
+async function assertDetailColumns(page, label) {
+  const problems = await page.evaluate(() => {
+    const issues = [];
+    const grid = document.querySelector(".detail-grid");
+    if (!grid) return ["нет раскрытой таблицы целей"];
+    const cells = [...grid.children];
+    const columns = grid.classList.contains("dpi") ? 4 : 5;
+    for (let index = 0; index < cells.length; index += columns) {
+      const row = cells.slice(index, index + columns).map((node) => node.getBoundingClientRect());
+      for (let col = 1; col < row.length; col += 1) {
+        if (row[col - 1].right > row[col].left + 0.5) {
+          issues.push(`колонки наезжают: ${cells[index + col - 1].textContent} / ${cells[index + col].textContent}`);
+        }
+      }
+    }
+    return issues;
+  });
+  if (problems.length > 0) {
+    throw new Error(`${label}: ${problems.join("; ")}`);
+  }
+}
+
 async function assertLayout(page, label) {
   const problems = await page.evaluate(() => {
     const issues = [];
@@ -169,6 +191,43 @@ async function main() {
         if (slug === "settings" && !(await page.getByRole("button", { name: "Экспорт настроек" }).count())) {
           throw new Error("в Настройках нет экспорта");
         }
+        if (slug === "lists") {
+          if (!(await page.getByRole("button", { name: "Пользовательские" }).count())) {
+            throw new Error("в Списках нет фильтра пользовательских файлов");
+          }
+          if (!(await page.locator(".list-badge").count())) {
+            throw new Error("пользовательские списки не выделены");
+          }
+        }
+        if (slug === "strategies") {
+          const chosen = page.getByRole("button", { name: "✓ Выбрана" });
+          if (!(await chosen.count()) || !(await chosen.first().isDisabled())) {
+            throw new Error("выбранная стратегия не помечена спокойной кнопкой");
+          }
+        }
+        if (slug === "test") {
+          await page.getByRole("button", { name: "Запустить тест" }).click();
+          await page.waitForSelector(".result-row", { timeout: 8000 });
+          await page.locator(".result-row").first().click();
+          await page.waitForSelector(".detail-grid", { timeout: 8000 });
+          await assertDetailColumns(page, `Тест стратегий ${viewport.tag}`);
+          await page.getByRole("button", { name: "DPI 16–20 КБ" }).click();
+          await page.getByRole("button", { name: "Запустить тест" }).click();
+          await page.waitForSelector(".result-row", { timeout: 8000 });
+          if (!(await page.locator(".detail-grid.dpi").count())) {
+            await page.locator(".result-row").first().click();
+          }
+          await page.waitForSelector(".detail-grid.dpi", { timeout: 8000 });
+          await assertDetailColumns(page, `Тест DPI ${viewport.tag}`);
+          await page.getByRole("button", { name: "Стандартный" }).click();
+          await page.getByRole("button", { name: "Запустить тест" }).click();
+          await page.waitForSelector(".result-row", { timeout: 8000 });
+          if (!(await page.locator(".detail-grid.standard").count())) {
+            await page.locator(".result-row").first().click();
+          }
+          await page.waitForSelector(".detail-grid.standard", { timeout: 8000 });
+          await assertDetailColumns(page, `Тест стратегий повтор ${viewport.tag}`);
+        }
         await assertLayout(page, `${label} ${viewport.tag}`);
         const file = path.join(outDir, `${slug}-${viewport.tag}.png`);
         await page.screenshot({ path: file, fullPage: false });
@@ -192,6 +251,7 @@ async function main() {
     await tray.waitForSelector(".tray-menu", { timeout: 8000 });
     await tray.waitForSelector(".tray-select-btn", { timeout: 8000 });
     if (await tray.locator("select").count()) throw new Error("в меню трея остался нативный select");
+    if (!(await tray.locator(".tray-select-arrow").count())) throw new Error("в меню трея нет стрелки списка");
     const box = await tray.locator(".tray-menu").boundingBox();
     if (!box) throw new Error("меню трея не отрисовалось");
     await tray.setViewportSize({

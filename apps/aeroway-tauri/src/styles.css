@@ -146,7 +146,7 @@ button { cursor: pointer; }
 .active-card { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.35); }
 
 .home-layout { gap: 22px; position: relative; }
-.home-layout.airy { justify-content: center; padding: 28px 28px 92px; }
+.home-layout.airy { justify-content: center; padding: 28px 28px 148px; }
 .home-backdrop {
   position: absolute;
   inset: 0;
@@ -363,6 +363,17 @@ button { cursor: pointer; }
   padding: 8px 12px;
 }
 .chip-btn.on { background: var(--accent); color: var(--ink); border-color: var(--accent); }
+.chip-btn.user-list { border-color: rgba(245, 196, 81, 0.55); }
+.list-badge {
+  margin-left: 6px;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 11px;
+  background: rgba(245, 196, 81, 0.16);
+  color: #f5c451;
+}
+.chip-btn.on .list-badge { background: rgba(5, 11, 27, 0.18); color: #050b1b; }
+.list-filter { align-self: flex-start; }
 
 .grid { display: grid; gap: 12px; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
@@ -553,6 +564,13 @@ label.btn { display: inline-flex; align-items: center; cursor: pointer; }
 }
 .btn:hover { background: var(--accent-hover); }
 .btn.secondary { background: var(--elevated); color: var(--text); border: 1px solid var(--border); }
+.btn.chosen, .btn.chosen:disabled {
+  background: transparent;
+  color: #94a3b8;
+  border: 1px solid #2a4d73;
+  cursor: default;
+}
+.btn.chosen:hover, .btn.chosen:disabled:hover { background: transparent; }
 .btn.danger { background: #c2415a; color: #fff; }
 
 .switch {
@@ -589,11 +607,38 @@ label.btn { display: inline-flex; align-items: center; cursor: pointer; }
 
 .test-main.full { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .test-main.full.has-results { flex: 1; }
-.test-main table { table-layout: fixed; }
-.test-main th:nth-child(1), .test-main td:nth-child(1) { width: 88px; }
-.test-main th:nth-child(3), .test-main td:nth-child(3) { width: 180px; }
-.test-main th:nth-child(5), .test-main td:nth-child(5) { width: 90px; }
-.test-main th:nth-child(6), .test-main td:nth-child(6) { width: 120px; }
+.test-main > table { table-layout: fixed; }
+.test-main > table > thead th:nth-child(1), .test-main > table > tbody > tr.result-row > td:nth-child(1) { width: 88px; }
+.test-main > table > thead th:nth-child(3), .test-main > table > tbody > tr.result-row > td:nth-child(3) { width: 180px; }
+.test-main > table > thead th:nth-child(5), .test-main > table > tbody > tr.result-row > td:nth-child(5) { width: 90px; }
+.test-main > table > thead th:nth-child(6), .test-main > table > tbody > tr.result-row > td:nth-child(6) { width: 120px; }
+.detail-grid {
+  display: grid;
+  gap: 8px 12px;
+  width: 100%;
+  align-items: center;
+}
+.detail-grid.standard {
+  grid-template-columns: minmax(220px, 1.6fr) minmax(88px, 1fr) minmax(88px, 1fr) minmax(88px, 1fr) minmax(72px, 0.7fr);
+}
+.detail-grid.dpi {
+  grid-template-columns: minmax(220px, 1.6fr) minmax(88px, 1fr) minmax(88px, 1fr) minmax(88px, 1fr);
+}
+.detail-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.detail-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+.detail-head { color: #94a3b8; font-size: 13px; }
 .check-row { display: flex; gap: 8px; align-items: center; color: var(--text); }
 .check-row input { width: 16px; height: 16px; flex: 0 0 16px; padding: 0; }
 .check-row span { flex: 1; }
@@ -768,6 +813,10 @@ body.tray-mode::before, body.tray-mode::after { display: none; }
 .tray-select { position: relative; }
 .tray-select-btn {
   width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   text-align: left;
   background: #0a1c34;
   border: 1px solid #2a4d73;
@@ -776,6 +825,13 @@ body.tray-mode::before, body.tray-mode::after { display: none; }
   font-size: 13px;
   color: #f8fafc;
 }
+.tray-select-btn span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray-select-arrow { color: #f5c451; flex: 0 0 auto; }
 .tray-select-btn:hover, .tray-select.open .tray-select-btn { border-color: #f5c451; }
 .tray-select-list {
   margin-top: 4px;

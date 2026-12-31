@@ -107,9 +107,18 @@ fn write_list(state: tauri::State<Arc<AppState>>, name: String, contents: String
 #[tauri::command]
 async fn diagnostics(state: tauri::State<'_, Arc<AppState>>) -> Result<DiagnosticReport, String> {
     let engine = state.engine.clone();
-    tokio::task::spawn_blocking(move || engine.diagnostics())
-        .await
-        .map_err(err_text)
+    let mut report = tokio::task::spawn_blocking({
+        let engine = engine.clone();
+        move || engine.diagnostics()
+    })
+    .await
+    .map_err(err_text)?;
+    if let Ok(hosts) = engine.check_hosts().await {
+        if !hosts.current {
+            aeroway_core::diagnostics::mark_hosts_outdated(&mut report);
+        }
+    }
+    Ok(report)
 }
 
 #[tauri::command]

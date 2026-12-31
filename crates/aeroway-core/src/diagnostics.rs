@@ -245,7 +245,7 @@ fn windows_checks(paths: &AerowayPaths, bypass: &BypassStatus) -> Vec<Diagnostic
     let services = query_services();
     let processes = query_processes();
     vec![
-        bfe_check(&services),
+        bfe_check(),
         proxy_check(),
         tcp_timestamps_check(),
         adguard_check(&processes),
@@ -276,19 +276,19 @@ fn windows_checks(paths: &AerowayPaths, bypass: &BypassStatus) -> Vec<Diagnostic
 }
 
 #[cfg(windows)]
-fn bfe_check(services: &[ServiceInfo]) -> DiagnosticCheck {
-    match services.iter().find(|item| item.name.eq_ignore_ascii_case("BFE")) {
-        Some(service) if service.running => {
+fn bfe_check() -> DiagnosticCheck {
+    match query_service_state("BFE") {
+        ServiceState::Running => {
             check("bfe", "Base Filtering Engine", CheckStatus::Ok, "служба запущена", None)
         }
-        Some(_) => check(
+        ServiceState::Stopped => check(
             "bfe",
             "Base Filtering Engine",
             CheckStatus::Error,
             "служба не запущена",
             Some("BFE нужна WinDivert для перехвата пакетов.".into()),
         ),
-        None => check(
+        ServiceState::Missing => check(
             "bfe",
             "Base Filtering Engine",
             CheckStatus::Error,
@@ -680,43 +680,123 @@ struct ServiceInfo {
 }
 
 #[cfg(windows)]
-fn query_services() -> Vec<ServiceInfo> {
-    let output = command_output("sc", &["query", "state=", "all"]);
-    parse_sc_query(&output)
+enum ServiceState {
+    Running,
+    Stopped,
+    Missing,
 }
 
 #[cfg(windows)]
-fn parse_sc_query(output: &str) -> Vec<ServiceInfo> {
-    let mut services = Vec::new();
-    let mut current: Option<ServiceInfo> = None;
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if let Some(name) = trimmed.strip_prefix("SERVICE_NAME:") {
-            if let Some(service) = current.take() {
-                services.push(service);
-            }
-            current = Some(ServiceInfo {
-                name: name.trim().to_string(),
-                display: String::new(),
-                running: false,
-                active: false,
-            });
-        } else if let Some(display) = trimmed.strip_prefix("DISPLAY_NAME:") {
-            if let Some(service) = current.as_mut() {
-                service.display = display.trim().to_string();
-            }
-        } else if trimmed.to_ascii_uppercase().contains("STATE") {
-            if let Some(service) = current.as_mut() {
-                let upper = trimmed.to_ascii_uppercase();
-                service.running = upper.contains("RUNNING");
-                service.active = upper.contains("RUNNING") || upper.contains("STOP_PENDING");
-            }
+fn query_service_state(name: &str) -> ServiceState {
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
+    };
+
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return ServiceState::Missing;
+        }
+        let service = OpenServiceW(scm, wide.as_ptr(), SERVICE_QUERY_STATUS);
+        if service.is_null() {
+            CloseServiceHandle(scm);
+            return ServiceState::Missing;
+        }
+        let mut status = SERVICE_STATUS {
+            dwServiceType: 0,
+            dwCurrentState: 0,
+            dwControlsAccepted: 0,
+            dwWin32ExitCode: 0,
+            dwServiceSpecificExitCode: 0,
+            dwCheckPoint: 0,
+            dwWaitHint: 0,
+        };
+        let ok = QueryServiceStatus(service, &mut status);
+        CloseServiceHandle(service);
+        CloseServiceHandle(scm);
+        if ok == 0 {
+            ServiceState::Stopped
+        } else if status.dwCurrentState == SERVICE_RUNNING {
+            ServiceState::Running
+        } else {
+            ServiceState::Stopped
         }
     }
-    if let Some(service) = current {
-        services.push(service);
+}
+
+#[cfg(windows)]
+fn query_services() -> Vec<ServiceInfo> {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_MORE_DATA};
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW, ENUM_SERVICE_STATUS_PROCESSW,
+        SC_ENUM_PROCESS_INFO, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_DRIVER, SERVICE_RUNNING,
+        SERVICE_STATE_ALL, SERVICE_STOP_PENDING, SERVICE_WIN32,
+    };
+
+    unsafe {
+        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ENUMERATE_SERVICE);
+        if scm.is_null() {
+            return Vec::new();
+        }
+        let mut resume = 0u32;
+        let mut buffer = vec![0u64; 8 * 1024];
+        let mut services = Vec::new();
+        loop {
+            let mut needed = 0u32;
+            let mut returned = 0u32;
+            let ok = EnumServicesStatusExW(
+                scm,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32 | SERVICE_DRIVER,
+                SERVICE_STATE_ALL,
+                buffer.as_mut_ptr().cast::<u8>(),
+                (buffer.len() * std::mem::size_of::<u64>()) as u32,
+                &mut needed,
+                &mut returned,
+                &mut resume,
+                std::ptr::null(),
+            );
+            let entries = buffer.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>();
+            for index in 0..returned as usize {
+                let entry = &*entries.add(index);
+                let state = entry.ServiceStatusProcess.dwCurrentState;
+                services.push(ServiceInfo {
+                    name: wide_ptr_to_string(entry.lpServiceName),
+                    display: wide_ptr_to_string(entry.lpDisplayName),
+                    running: state == SERVICE_RUNNING,
+                    active: state == SERVICE_RUNNING || state == SERVICE_STOP_PENDING,
+                });
+            }
+            if ok != 0 {
+                break;
+            }
+            if GetLastError() != ERROR_MORE_DATA {
+                break;
+            }
+            let words = (needed as usize).div_ceil(std::mem::size_of::<u64>());
+            if words > buffer.len() {
+                buffer.resize(words, 0);
+            }
+        }
+        CloseServiceHandle(scm);
+        services
     }
-    services
+}
+
+#[cfg(windows)]
+fn wide_ptr_to_string(ptr: *const u16) -> String {
+    if ptr.is_null() {
+        return String::new();
+    }
+    unsafe {
+        let mut len = 0usize;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
+    }
 }
 
 #[cfg(windows)]
@@ -782,6 +862,19 @@ fn check(
         summary: summary.into(),
         detail,
     }
+}
+
+/// Помечает hosts устаревшим, если эталон Flowseal уже не совпадает с файлом.
+pub fn mark_hosts_outdated(report: &mut DiagnosticReport) {
+    if let Some(hosts) = report.checks.iter_mut().find(|item| item.id == "hosts") {
+        if hosts.status == CheckStatus::Ok {
+            hosts.status = CheckStatus::Warn;
+            hosts.summary = "файл устарел".into();
+            hosts.detail = Some("Эталон Flowseal в hosts отсутствует или отличается.".into());
+        }
+    }
+    report.lines = format_lines(report);
+    report.text = report.lines.join("\n");
 }
 
 /// Собирает понятный русский текст диагностики.

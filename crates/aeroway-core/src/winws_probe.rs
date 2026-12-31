@@ -10,6 +10,7 @@ const LIVE_PROBE: Duration = Duration::from_millis(650);
 
 struct ProbeOutput {
     success: bool,
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
@@ -42,16 +43,16 @@ fn run_until_exit(exe: &Path, args: &[String], dry_run: bool, timeout: Duration)
     let started = Instant::now();
     loop {
         match running.child.try_wait() {
-            Ok(Some(status)) => return Ok(finish(running, status.success(), false)),
+            Ok(Some(status)) => return Ok(finish(running, status.success(), status.code(), false)),
             Ok(None) if started.elapsed() >= timeout => {
                 let _ = stop_child(&mut running.child);
-                let _ = finish(running, false, true);
+                let _ = finish(running, false, None, true);
                 return Err("Ошибка winws2: проверка аргументов не завершилась вовремя".into());
             }
             Ok(None) => thread::sleep(Duration::from_millis(20)),
             Err(err) => {
                 let _ = stop_child(&mut running.child);
-                let _ = finish(running, false, true);
+                let _ = finish(running, false, None, true);
                 return Err(format!("Ошибка winws2: {err}"));
             }
         }
@@ -63,17 +64,17 @@ fn run_for(exe: &Path, args: &[String], duration: Duration) -> Result<ProbeOutpu
     let started = Instant::now();
     loop {
         match running.child.try_wait() {
-            Ok(Some(status)) => return Ok(finish(running, status.success(), false)),
+            Ok(Some(status)) => return Ok(finish(running, status.success(), status.code(), false)),
             Ok(None) if started.elapsed() >= duration => {
                 // Процесс ещё жив: это штатный короткий запуск. Код после kill()
                 // на Windows обычно 1, его нельзя считать ошибкой аргументов.
                 let _ = stop_child(&mut running.child);
-                return Ok(finish(running, true, true));
+                return Ok(finish(running, true, None, true));
             }
             Ok(None) => thread::sleep(Duration::from_millis(20)),
             Err(err) => {
                 let _ = stop_child(&mut running.child);
-                let _ = finish(running, false, true);
+                let _ = finish(running, false, None, true);
                 return Err(format!("Ошибка winws2: {err}"));
             }
         }
@@ -102,17 +103,20 @@ fn read_pipe(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
     thread::spawn(move || {
         let mut text = String::new();
         if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_string(&mut text);
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            text = String::from_utf8_lossy(&bytes).into_owned();
         }
         text
     })
 }
 
-fn finish(running: RunningProbe, success: bool, killed: bool) -> ProbeOutput {
+fn finish(running: RunningProbe, success: bool, code: Option<i32>, killed: bool) -> ProbeOutput {
     let stdout = running.stdout.join().unwrap_or_default();
     let stderr = running.stderr.join().unwrap_or_default();
     ProbeOutput {
         success: if killed { true } else { success },
+        code,
         stdout,
         stderr,
     }
@@ -141,7 +145,11 @@ fn interpret(output: &ProbeOutput) -> Result<(), String> {
         return Err(format!("Ошибка winws2: {line}"));
     }
     if !output.success {
-        let line = first_nonempty(&text).unwrap_or_else(|| "ненулевой код выхода".into());
+        let code = output
+            .code
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "неизвестен".into());
+        let line = first_nonempty(&text).unwrap_or_else(|| format!("код выхода {code}"));
         return Err(format!("Ошибка winws2: {line}"));
     }
     if !output.stderr.trim().is_empty() {

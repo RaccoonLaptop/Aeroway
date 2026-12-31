@@ -573,14 +573,19 @@ fn copy_bin_files(source: &Path, dest: &Path) {
 }
 
 fn install_fake_winws2(bin_dir: &Path, mode: &str) -> PathBuf {
+    std::fs::create_dir_all(bin_dir).unwrap();
     let exe = bin_dir.join(if cfg!(windows) { "winws2.exe" } else { "winws2" });
-    std::fs::copy(fake_winws2_binary(), &exe).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&exe).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&exe, permissions).unwrap();
+    // На Windows нельзя перезаписывать уже запускавшийся .exe: файл ещё может
+    // быть занят, и следующий CreateProcess завершается с ошибкой без вывода.
+    if !exe.exists() {
+        std::fs::copy(fake_winws2_binary(), &exe).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&exe).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&exe, permissions).unwrap();
+        }
     }
     std::fs::write(bin_dir.join("fake-winws2.mode"), mode).unwrap();
     exe
@@ -623,6 +628,10 @@ fn main() {
     let dir = exe.parent().unwrap();
     let mode = fs::read_to_string(dir.join("fake-winws2.mode")).unwrap_or_else(|_| "ok".into());
     let args: Vec<String> = env::args().skip(1).collect();
+    let _ = fs::write(
+        dir.join("fake-winws2.log"),
+        format!("mode={mode}\nargs={args:?}\n"),
+    );
     let dry = args.iter().any(|item| item == "--dry-run");
     if mode.trim() == "hang" && dry {
         fail("unknown option --dry-run");
@@ -691,7 +700,10 @@ fn winws2_probe_accepts_valid_args_and_kills_fallback_process() {
 
     install_fake_winws2(dir.path(), "hang");
     let started = std::time::Instant::now();
-    aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap();
+    if let Err(err) = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]) {
+        let log = std::fs::read_to_string(dir.path().join("fake-winws2.log")).unwrap_or_default();
+        panic!("{err}; stub log: {log}");
+    }
     assert!(started.elapsed() < std::time::Duration::from_secs(3));
     let pid: u32 = std::fs::read_to_string(dir.path().join("fake-winws2.pid")).unwrap().parse().unwrap();
     assert!(!process_alive(pid), "тестовый winws2 остался запущенным");
@@ -706,7 +718,7 @@ fn winws2_probe_reports_template_error_and_nonzero_exit() {
 
     install_fake_winws2(dir.path(), "exit");
     let err = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap_err();
-    assert!(err.contains("winws2 failed") || err.contains("ненулевой"), "{err}");
+    assert!(err.contains("winws2 failed") || err.contains("код выхода"), "{err}");
 }
 
 #[test]

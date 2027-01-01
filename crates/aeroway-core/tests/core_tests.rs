@@ -222,7 +222,9 @@ fn parse_update_json_from_repo() {
 fn production_installer_keeps_v2120_app_id_and_cleans_csharp_files() {
     let iss = std::fs::read_to_string(repo_root().join("installer/Aeroway.iss")).unwrap();
     assert!(iss.contains("AppId={{8F4E2A91-3C7D-4B6E-9F12-0A1B2C3D4E5F}"));
-    assert!(iss.contains(r"DefaultDirName={localappdata}\Aeroway"));
+    assert!(iss.contains("DefaultDirName={code:ResolveInstallDir}"));
+    assert!(iss.contains(r"{localappdata}\Aeroway"));
+    assert!(iss.contains("UsePreviousAppDir=yes"));
     assert!(iss.contains("OutputBaseFilename=Aeroway-Setup"));
     assert!(iss.contains("CloseApplications=yes"));
     assert!(iss.contains("winws2.exe"));
@@ -237,12 +239,19 @@ fn production_installer_keeps_v2120_app_id_and_cleans_csharp_files() {
     assert!(iss.contains("'runas'"));
     assert!(iss.contains("Sleep(1000)"));
     assert!(iss.contains("PrepareToInstall"));
+    assert!(iss.contains("WaitUntilFileFree"));
+    assert!(iss.contains("FindPreviousInstallDir"));
+    assert!(iss.contains("HKLM64"));
+    assert!(iss.contains("HKCU"));
     assert!(iss.contains("OutputBaseFilename=Aeroway-Preview-Setup"));
     assert!(iss.contains(r"{app}\Aeroway.dll"));
     assert!(iss.contains(r"{app}\Aeroway.deps.json"));
     assert!(iss.contains(r"{app}\Aeroway.runtimeconfig.json"));
+    assert!(iss.contains("Filename: \"{app}\\Aeroway.exe\""));
+    assert!(!iss.contains("skipifsilent"));
     assert!(!iss.contains(r"{app}\settings.json"));
-    assert!(!iss.contains(r"{localappdata}\Aeroway\settings.json"));
+    assert!(iss.contains("BackupLegacyUserData"));
+    assert!(iss.contains("*-user.txt"));
 }
 
 #[test]

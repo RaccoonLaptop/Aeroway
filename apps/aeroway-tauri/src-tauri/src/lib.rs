@@ -10,6 +10,7 @@ use aeroway_core::test_runner::{TestProgress, TestRequest};
 use aeroway_core::update::UpdateManifest;
 use aeroway_core::youtube_ws::YoutubeWsMode;
 use aeroway_core::admin;
+use aeroway_core::single_instance;
 use std::sync::Arc;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -544,6 +545,14 @@ fn destroy_main_window(app: &AppHandle) {
 
 pub fn run() {
     if admin::relaunch_elevated_if_needed() {
+        return;
+    }
+
+    let preview = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(".preview").exists()))
+        .unwrap_or(false);
+    if !single_instance::acquire(preview) {
         return;
     }
 

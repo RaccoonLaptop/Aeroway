@@ -117,10 +117,20 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = $env:GITHUB_REF_NAME.Trim()
           $setup = "dist/Aeroway-Setup.exe"
+          $notesFile = "packaging/release-notes-$tag.md"
+          $hasNotes = Test-Path $notesFile
           gh release view $tag --json tagName
           if ($LASTEXITCODE -eq 0) {
+            if ($hasNotes) {
+              gh release edit $tag --title "Aeroway $tag" --notes-file $notesFile
+              if ($LASTEXITCODE -ne 0) { throw "не удалось обновить описание релиза $tag" }
+            }
             gh release upload $tag $setup --clobber
           } else {
-            gh release create $tag $setup --title "Aeroway $tag" --generate-notes
+            if ($hasNotes) {
+              gh release create $tag $setup --title "Aeroway $tag" --notes-file $notesFile
+            } else {
+              gh release create $tag $setup --title "Aeroway $tag" --generate-notes
+            }
           }
           if ($LASTEXITCODE -ne 0) { throw "не удалось опубликовать Aeroway-Setup.exe" }

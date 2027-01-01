@@ -38,24 +38,7 @@ Aeroway 3.0.0 — интерфейс для движка `winws2`. Общее я
 
 ## Скачать
 
-Установщик: [Aeroway-Setup.exe](https://github.com/RaccoonLaptop/Aeroway/releases/download/v3.0.0/Aeroway-Setup.exe).
-
-Клиент 2.1.20 читает `https://raw.githubusercontent.com/RaccoonLaptop/Aeroway/main/update.json` и скачивает `Aeroway-Setup.exe` по полю `installerUrl`.
-
-## Сборка
-
-```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cd apps/aeroway-tauri && npm ci && npm run build
-cargo build -p aeroway-tauri --release
-```
-
-Правила интерфейса и дизайн-система: [DESIGN.md](DESIGN.md).
-
-Пайплайн `.github/workflows/release-test.yml` сначала гоняет тесты, clippy, сборку UI и headless smoke со скриншотами, и только потом собирает Inno Setup: продакшн `Aeroway-Setup.exe` и тестовый `Aeroway-Preview-Setup.exe`. Продакшн ставится в `%LOCALAPPDATA%\Aeroway\Aeroway.exe` с тем же `AppId`, что и версия 2.1.20. Preview ставится в `%LOCALAPPDATA%\Aeroway-Preview` и не трогает глобальную установку Aeroway.
-
-В GitHub Release публикуется только `Aeroway-Setup.exe`. Тестовый Preview и `Aeroway-Dev.zip` в релиз не входят.
+Скачайте последний установщик: [Aeroway-Setup.exe](https://github.com/RaccoonLaptop/Aeroway/releases/latest/download/Aeroway-Setup.exe) (страница последнего релиза — [GitHub Releases](https://github.com/RaccoonLaptop/Aeroway/releases/latest)).
 
 ## Лицензия
 

@@ -105,6 +105,58 @@ async function clickNav(page, label) {
   throw new Error(`Не найдена вкладка ${label}`);
 }
 
+async function assertApplyButtonsInsideTable(page, label) {
+  const problems = await page.evaluate(() => {
+    const issues = [];
+    const table = document.querySelector(".test-main table.results-table");
+    if (!table) return ["нет таблицы результатов"];
+    const tableBox = table.getBoundingClientRect();
+    const rows = [...table.querySelectorAll("tr.result-row")];
+    if (rows.length === 0) return ["нет строк результатов"];
+    for (const row of rows) {
+      const button = row.querySelector(".apply-btn");
+      if (!button) {
+        issues.push("в строке нет кнопки Применить");
+        continue;
+      }
+      const box = button.getBoundingClientRect();
+      if (box.right > tableBox.right - 1) {
+        issues.push(`кнопка Применить выходит за таблицу: ${Math.round(box.right)} > ${Math.round(tableBox.right)}`);
+      }
+      if (box.left < tableBox.left - 1) {
+        issues.push("кнопка Применить выходит за левую границу таблицы");
+      }
+    }
+    return issues;
+  });
+  if (problems.length > 0) {
+    throw new Error(`${label}: ${problems.join("; ")}`);
+  }
+}
+
+async function assertDpiPartialAndFlags(page, label) {
+  const orange = page.locator(".result-row .svc.partial", { hasText: "Cloudflare" });
+  if (!(await orange.count())) {
+    throw new Error(`${label}: нет оранжевого бейджа частичного прохода Cloudflare`);
+  }
+  const title = await orange.first().getAttribute("title");
+  if (!title || !title.includes("3 из 4")) {
+    throw new Error(`${label}: подсказка Cloudflare не показывает 3 из 4`);
+  }
+  if (!(await page.locator(".detail-grid.dpi .country-flag svg").count())) {
+    throw new Error(`${label}: в раскрытой DPI-строке нет SVG-флагов`);
+  }
+  const rawCodes = await page.evaluate(() => {
+    const text = [...document.querySelectorAll(".detail-grid.dpi .detail-target")]
+      .map((node) => node.textContent ?? "")
+      .join(" ");
+    return ["[US]", "[CA]", "[DE]"].filter((code) => text.includes(code));
+  });
+  if (rawCodes.length > 0) {
+    throw new Error(`${label}: в целях остались сырые коды ${rawCodes.join(", ")}`);
+  }
+}
+
 async function assertDetailColumns(page, label) {
   const problems = await page.evaluate(() => {
     const issues = [];
@@ -504,6 +556,9 @@ async function main() {
           await page.locator(".result-row").first().click();
           await page.waitForSelector(".detail-grid", { timeout: 8000 });
           await assertDetailColumns(page, `Тест стратегий ${viewport.tag}`);
+          if (viewport.tag === "1280x800" || viewport.tag === "960x620") {
+            await assertApplyButtonsInsideTable(page, `Тест стратегий ${viewport.tag}`);
+          }
           await page.getByRole("button", { name: "DPI 16–20 КБ" }).click();
           if (await page.locator(".result-row").count()) {
             throw new Error("после стандартного теста DPI показал чужие результаты");
@@ -531,6 +586,20 @@ async function main() {
           }
           await page.waitForSelector(".detail-grid.dpi", { timeout: 8000 });
           await assertDetailColumns(page, `Тест DPI ${viewport.tag}`);
+          if (viewport.tag === "1280x800" || viewport.tag === "960x620") {
+            await assertApplyButtonsInsideTable(page, `Тест DPI ${viewport.tag}`);
+            const generalRow = page.locator(".result-row", { hasText: "general" });
+            if (await generalRow.count()) {
+              await generalRow.first().click();
+              await page.waitForSelector(".detail-grid.dpi", { timeout: 8000 });
+            }
+            await assertDpiPartialAndFlags(page, `Тест DPI ${viewport.tag}`);
+            if (viewport.tag === "1280x800") {
+              const file = path.join(outDir, "test-dpi-1280x800.png");
+              await page.screenshot({ path: file, fullPage: false });
+              report.push(file);
+            }
+          }
           await page.getByRole("button", { name: "Стандартный" }).click();
           if (!(await page.locator(".result-row").count())) {
             throw new Error("после DPI-теста стандартный режим потерял свои результаты");

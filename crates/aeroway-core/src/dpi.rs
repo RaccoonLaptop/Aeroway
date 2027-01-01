@@ -77,12 +77,13 @@ pub async fn load_suite() -> Vec<DpiSuiteTarget> {
     }
 }
 
-/// Превращает suite в цели теста с подписью `[Country] Id (Provider)`.
+/// Превращает suite в цели теста с подписью `Id (Provider)`.
+/// Код страны берётся из идентификатора (`US.CF-01`), без текстового `[US]`.
 pub fn suite_targets(suite: &[DpiSuiteTarget]) -> Vec<TestTarget> {
     suite
         .iter()
         .map(|item| TestTarget {
-            key: format!("[{}] {} ({})", item.country, item.id, item.provider),
+            key: format!("{} ({})", item.id, item.provider),
             group: item.provider.clone(),
             url: Some(format!("https://{}", item.host)),
             ping_host: Some(item.host.clone()),
@@ -450,6 +451,7 @@ mod tests {
         let targets = suite_targets(&suite);
         assert!(targets[0].key.contains("US.GH-HPRN"));
         assert!(targets.iter().any(|item| item.key.contains("US.CF-01")));
+        assert!(targets.iter().all(|item| !item.key.contains("[US]") && !item.key.contains('[')));
     }
 
     #[test]

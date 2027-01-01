@@ -24,6 +24,7 @@ import {
   type TestMode,
   type TestProgress,
 } from "./api";
+import { CountryFlag } from "./CountryFlag";
 import { HomeBackdrop } from "./homeBackdrop";
 
 type Page = "home" | "strategies" | "test" | "lists" | "service" | "diagnostics" | "settings";
@@ -881,10 +882,21 @@ function statusClass(value?: string | null) {
   return "fail-text";
 }
 
-function serviceState(checks: StrategyTestResult["checks"], group: string) {
+function groupVerdict(checks: StrategyTestResult["checks"], group: string) {
   const items = checks.filter((check) => check.group === group);
   if (items.length === 0) return null;
-  return items.every((check) => check.ok);
+  const passed = items.filter((check) => check.ok).length;
+  const total = items.length;
+  const tone = passed === total ? "ok" : passed === 0 ? "fail" : "partial";
+  return { tone, title: `${group}: ${passed} из ${total}`, passed, total };
+}
+
+function splitTargetKey(key: string) {
+  const label = key.replace(/^\[[^\]]*\]\s*/, "").trim();
+  const id = label.split(/\s+/)[0] ?? label;
+  const raw = id.includes(".") ? id.split(".")[0] : "";
+  const country = raw.toUpperCase() === "UK" ? "GB" : /^[A-Za-z]{2}$/.test(raw) ? raw.toUpperCase() : null;
+  return { country, label };
 }
 
 function TestPage(props: {
@@ -1033,7 +1045,7 @@ function TestPage(props: {
             </p>
           </div>
         ) : (
-          <table>
+          <table className={`results-table ${showingDpi ? "dpi" : "standard"}`}>
             <thead>
               <tr>
                 <th>Место</th>
@@ -1091,9 +1103,9 @@ function TestPage(props: {
                     {showingDpi ? (
                       <div className="svc-dots">
                         {[...new Set(row.checks.map((check) => check.group))].map((group) => {
-                          const ok = serviceState(row.checks, group);
+                          const verdict = groupVerdict(row.checks, group);
                           return (
-                            <span key={group} className={`svc ${ok == null ? "" : ok ? "ok" : "fail"}`} title={group}>
+                            <span key={group} className={`svc ${verdict?.tone ?? ""}`} title={verdict?.title ?? group}>
                               {group}
                             </span>
                           );
@@ -1103,9 +1115,9 @@ function TestPage(props: {
                     ) : (
                       <div className="svc-dots">
                         {CHECK_SERVICES.map((group) => {
-                          const ok = serviceState(row.checks, group);
+                          const verdict = groupVerdict(row.checks, group);
                           return (
-                            <span key={group} className={`svc ${ok == null ? "" : ok ? "ok" : "fail"}`} title={group}>
+                            <span key={group} className={`svc ${verdict?.tone ?? ""}`} title={verdict?.title ?? group}>
                               {group}
                             </span>
                           );
@@ -1116,7 +1128,7 @@ function TestPage(props: {
                   {!showingDpi && <td>{row.avg_ping_ms != null ? `${row.avg_ping_ms} мс` : "—"}</td>}
                   <td>
                     <button
-                      className="btn"
+                      className="btn apply-btn"
                       onClick={async (event) => {
                         event.stopPropagation();
                         await api.selectStrategy(row.strategy_id);
@@ -1137,15 +1149,21 @@ function TestPage(props: {
                         <div className="detail-head detail-status">TLS 1.2</div>
                         <div className="detail-head detail-status">TLS 1.3</div>
                         {!showingDpi && <div className="detail-head detail-status">Ping</div>}
-                        {row.checks.map((check) => (
+                        {row.checks.map((check) => {
+                          const target = splitTargetKey(check.key);
+                          return (
                           <Fragment key={check.key}>
-                            <div className="detail-target" title={check.key}>{check.key}</div>
+                            <div className="detail-target" title={target.label}>
+                              {target.country && <CountryFlag code={target.country} />}
+                              <span>{target.label}</span>
+                            </div>
                             <div className={`detail-status ${statusClass(check.http)}`}>{check.http ?? "—"}</div>
                             <div className={`detail-status ${statusClass(check.tls12)}`}>{check.tls12 ?? "—"}</div>
                             <div className={`detail-status ${statusClass(check.tls13)}`}>{check.tls13 ?? "—"}</div>
                             {!showingDpi && <div className="detail-status">{check.ping_ms != null ? `${check.ping_ms} мс` : "—"}</div>}
                           </Fragment>
-                        ))}
+                          );
+                        })}
                       </div>
                     </td>
                   </tr>

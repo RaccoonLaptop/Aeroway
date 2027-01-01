@@ -558,8 +558,11 @@ function mockResults(dpi: boolean): StrategyTestResult[] {
       kind: dpi ? "dpi" : "standard",
       checks: dpi
         ? [
-            { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 320, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
-            { key: "[🇩🇪] DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 280, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.2 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "UNSUP" },
+            { key: "US.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 320, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "US.CF-02 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 300, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.3 с" },
+            { key: "CA.CF-02 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 340, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "CA.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 330, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 280, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.2 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "UNSUP" },
           ]
         : [
             { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 72, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
@@ -583,12 +586,18 @@ function mockResults(dpi: boolean): StrategyTestResult[] {
       kind: dpi ? "dpi" : "standard",
       checks: dpi
         ? [
-            { key: "[🇺🇸] US.CF-01 (Cloudflare)", group: "Cloudflare", ok: false, latency_ms: 5000, ping_ms: null, detail: "DPI 16–20", http: "DPI 16–20 · ↑17200 ↓0 · 5.0 с", tls12: "DPI 16–20 · ↑16800 ↓0 · 5.0 с", tls13: "Сбой" },
-            { key: "[🇩🇪] DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 410, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.4 с", tls12: "OK · 64 КБ · 0.4 с", tls13: "OK · 64 КБ · 0.5 с" },
+            { key: "US.CF-01 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 320, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "US.CF-02 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 310, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.3 с" },
+            { key: "CA.CF-02 (Cloudflare)", group: "Cloudflare", ok: true, latency_ms: 350, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.3 с", tls12: "OK · 64 КБ · 0.3 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "CA.CF-01 (Cloudflare)", group: "Cloudflare", ok: false, latency_ms: 5000, ping_ms: null, detail: "DPI 16–20", http: "DPI 16–20 · ↑17200 ↓0 · 5.0 с", tls12: "DPI 16–20 · ↑16800 ↓0 · 5.0 с", tls13: "Сбой" },
+            { key: "DE.HE-01 (Hetzner)", group: "Hetzner", ok: true, latency_ms: 410, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.4 с", tls12: "OK · 64 КБ · 0.4 с", tls13: "OK · 64 КБ · 0.5 с" },
+            { key: "FR.CNTB-01 (Contabo)", group: "Contabo", ok: true, latency_ms: 390, ping_ms: null, detail: "OK", http: "OK · 64 КБ · 0.4 с", tls12: "OK · 64 КБ · 0.4 с", tls13: "OK · 64 КБ · 0.4 с" },
+            { key: "FR.CNTB-02 (Contabo)", group: "Contabo", ok: false, latency_ms: 5000, ping_ms: null, detail: "Сбой", http: "Сбой", tls12: "Сбой", tls13: "Сбой" },
           ]
         : [
             { key: "DiscordMain", group: "Discord", ok: true, latency_ms: 120, ping_ms: 55, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
-            { key: "YouTubeWeb", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "Таймаут", http: "Сбой", tls12: "Сбой", tls13: "Сбой" },
+            { key: "YouTubeWeb", group: "YouTube", ok: true, latency_ms: 110, ping_ms: 48, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
+            { key: "YouTubeImage", group: "YouTube", ok: false, latency_ms: 6000, ping_ms: null, detail: "Таймаут", http: "Сбой", tls12: "Сбой", tls13: "Сбой" },
             { key: "GoogleMain", group: "Google", ok: true, latency_ms: 90, ping_ms: 40, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "Сбой" },
             { key: "CloudflareWeb", group: "Cloudflare", ok: true, latency_ms: 80, ping_ms: 28, detail: "HTTP 200", http: "OK", tls12: "OK", tls13: "OK" },
             { key: "CloudflareDNS", group: "DNS", ok: false, latency_ms: null, ping_ms: null, detail: "нет ответа", http: "UNSUP", tls12: "UNSUP", tls13: "UNSUP" },

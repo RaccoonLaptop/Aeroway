@@ -14,6 +14,17 @@ use aeroway_core::update::{is_newer, UpdateManifest};
 use aeroway_core::youtube_ws::{self, YoutubeWsExpansion, YoutubeWsMode};
 use pretty_assertions::assert_eq;
 use std::path::{Path, PathBuf};
+/// `BypassController::stop()` на Windows делает `taskkill /IM winws2.exe`.
+/// Этот замок не даёт параллельным тестам убить stub `winws2.exe` соседнего теста.
+static WINWS_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn lock_winws_tests() -> tokio::sync::MutexGuard<'static, ()> {
+    WINWS_TEST_LOCK.blocking_lock()
+}
+
+async fn lock_winws_tests_async() -> tokio::sync::MutexGuard<'static, ()> {
+    WINWS_TEST_LOCK.lock().await
+}
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -463,6 +474,7 @@ fn cancel_flag_and_score_helpers() {
 
 #[tokio::test]
 async fn test_controller_cancel_stops_run() {
+    let _guard = lock_winws_tests_async().await;
     let root = repo_root();
     let paths = AerowayPaths::from_install_dir(root).unwrap();
     let catalog = catalog();
@@ -498,6 +510,7 @@ async fn test_controller_cancel_stops_run() {
 
 #[tokio::test]
 async fn test_empty_strategy_list_finishes() {
+    let _guard = lock_winws_tests_async().await;
     let root = repo_root();
     let paths = AerowayPaths::from_install_dir(root).unwrap();
     let controller = TestController::new();
@@ -610,8 +623,30 @@ fn copy_bin_files(source: &Path, dest: &Path) {
 }
 
 fn install_fake_winws2(bin_dir: &Path, mode: &str) -> PathBuf {
+    install_fake_winws2_as(
+        bin_dir,
+        mode,
+        if cfg!(windows) { "winws2.exe" } else { "winws2" },
+    )
+}
+
+/// Probe принимает путь к бинарю, поэтому stub не обязан называться `winws2.exe`.
+/// Так `taskkill /IM winws2.exe` из параллельного `stop()` его не убивает.
+fn install_fake_probe_stub(bin_dir: &Path, mode: &str) -> PathBuf {
+    install_fake_winws2_as(
+        bin_dir,
+        mode,
+        if cfg!(windows) {
+            "aeroway-probe-stub.exe"
+        } else {
+            "aeroway-probe-stub"
+        },
+    )
+}
+
+fn install_fake_winws2_as(bin_dir: &Path, mode: &str, file_name: &str) -> PathBuf {
     std::fs::create_dir_all(bin_dir).unwrap();
-    let exe = bin_dir.join(if cfg!(windows) { "winws2.exe" } else { "winws2" });
+    let exe = bin_dir.join(file_name);
     // На Windows нельзя перезаписывать уже запускавшийся .exe: файл ещё может
     // быть занят, и следующий CreateProcess завершается с ошибкой без вывода.
     if !exe.exists() {
@@ -739,10 +774,10 @@ fn diagnostics_returns_structured_russian_checks() {
 #[test]
 fn winws2_probe_accepts_valid_args_and_kills_fallback_process() {
     let dir = tempfile::tempdir().unwrap();
-    let exe = install_fake_winws2(dir.path(), "ok");
+    let exe = install_fake_probe_stub(dir.path(), "ok");
     aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap();
 
-    install_fake_winws2(dir.path(), "hang");
+    install_fake_probe_stub(dir.path(), "hang");
     let started = std::time::Instant::now();
     if let Err(err) = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]) {
         let log = std::fs::read_to_string(dir.path().join("fake-winws2.log")).unwrap_or_default();
@@ -756,17 +791,18 @@ fn winws2_probe_accepts_valid_args_and_kills_fallback_process() {
 #[test]
 fn winws2_probe_reports_template_error_and_nonzero_exit() {
     let dir = tempfile::tempdir().unwrap();
-    let exe = install_fake_winws2(dir.path(), "ok");
+    let exe = install_fake_probe_stub(dir.path(), "ok");
     let err = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--templat=h".into()]).unwrap_err();
     assert!(err.contains("template 'h' not found"), "{err}");
 
-    install_fake_winws2(dir.path(), "exit");
+    install_fake_probe_stub(dir.path(), "exit");
     let err = aeroway_core::winws_probe::probe_strategy_args(&exe, &["--wf-tcp-out=443".into()]).unwrap_err();
     assert!(err.contains("winws2 failed") || err.contains("код выхода"), "{err}");
 }
 
 #[test]
 fn save_rejects_strategy_when_winws2_reports_bad_args() {
+    let _guard = lock_winws_tests();
     let (_dir, paths) = isolated_paths();
     let engine = Engine::load_from(paths.clone()).unwrap();
     let err = engine
@@ -1009,6 +1045,7 @@ fn merge_keeps_builtin_and_adds_user_override() {
 
 #[test]
 fn save_update_duplicate_and_delete_user_strategy() {
+    let _guard = lock_winws_tests();
     let (_dir, paths) = isolated_paths();
     let engine = Engine::load_from(paths.clone()).unwrap();
     let created = engine
@@ -1051,6 +1088,7 @@ fn save_update_duplicate_and_delete_user_strategy() {
 
 #[test]
 fn deleting_selected_user_strategy_falls_back_to_niko() {
+    let _guard = lock_winws_tests();
     let (_dir, paths) = isolated_paths();
     let engine = Engine::load_from(paths.clone()).unwrap();
     let created = engine
@@ -1091,6 +1129,7 @@ fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
     engine_paths.settings_json = data.path().join("settings.json");
     engine_paths.test_results_json = data.path().join("test_results.json");
     engine_paths.user_strategies_json = data.path().join("user_strategies.json");
+    let _guard = lock_winws_tests();
     let engine = Engine::load_from(engine_paths).unwrap();
     engine.set_run_as_service(true).unwrap();
     assert!(engine.snapshot().unwrap().settings.run_as_service);

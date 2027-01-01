@@ -173,6 +173,9 @@ async function loadMockStrategies(): Promise<Strategy[]> {
   return mockStrategies;
 }
 
+let mockWinDivertStuck =
+  typeof window !== "undefined" && new URLSearchParams(window.location.search).get("windivert") === "stuck";
+
 let mockSnap: Snapshot = {
   version: "3.0.0",
   flowseal: "2.0.0",
@@ -352,16 +355,20 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise
         text: "✓ Discord: удалён Cache\n✓ Discord: удалён Code Cache\n✓ Discord: удалён GPUCache",
       } as T;
     case "set_game_filter": {
-      const filter = (args?.filter ?? {}) as Partial<Snapshot["game_filter"]> & {
-        tcpRange?: string;
-        udpRange?: string;
-      };
+      const filter = (args?.filter ?? {}) as Partial<Snapshot["game_filter"]>;
+      if (!filter.tcp_range || !filter.udp_range) {
+        throw new Error("invalid args `filter` for command `set_game_filter`: missing field `tcp_range`");
+      }
       mockSnap.game_filter = {
-        mode: String(filter.mode ?? "disabled"),
-        tcp_range: String(filter.tcp_range ?? filter.tcpRange ?? "1024-65535"),
-        udp_range: String(filter.udp_range ?? filter.udpRange ?? "1024-65535"),
+        mode: String(filter.mode ?? mockSnap.game_filter.mode),
+        tcp_range: String(filter.tcp_range),
+        udp_range: String(filter.udp_range),
       };
       return undefined as T;
+    }
+    case "stop_windivert_services": {
+      mockWinDivertStuck = false;
+      return "Службы WinDivert остановлены" as T;
     }
     case "read_list":
       return "domain.example.abc\n" as T;
@@ -423,7 +430,15 @@ function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): T | Promise
         { id: "smartbyte", name: "SmartByte", status: "ok", summary: "не найден" },
         { id: "windivert-files", name: "WinDivert64.sys", status: "ok", summary: "WinDivert64.sys на месте" },
         { id: "foreign-bypass", name: "Чужие службы обхода", status: "ok", summary: "не найдены" },
-        { id: "windivert-conflict", name: "Служба WinDivert", status: "ok", summary: "нет зависшего экземпляра" },
+        mockWinDivertStuck
+          ? {
+              id: "windivert-conflict",
+              name: "Служба WinDivert",
+              status: "warn",
+              summary: "служба активна при остановленном обходе",
+              detail: "Возможен зависший или чужой экземпляр: WinDivert",
+            }
+          : { id: "windivert-conflict", name: "Служба WinDivert", status: "ok", summary: "нет зависшего экземпляра" },
         { id: "vpn", name: "VPN-службы", status: "ok", summary: "не найдены" },
         { id: "secure-dns", name: "Secure DNS", status: "warn", summary: "системный DoH не найден", detail: "Настройте защищённый DNS в браузере или в параметрах Windows." },
         { id: "hosts", name: "Файл hosts", status: "ok", summary: "нет записей youtube.com и youtu.be" },
@@ -647,8 +662,9 @@ export const api = {
   setRunAsService: (enabled: boolean) => invoke<void>("set_run_as_service", { enabled }),
   setGameFilter: (filter: Snapshot["game_filter"]) =>
     invoke<void>("set_game_filter", {
-      filter: { mode: filter.mode, tcpRange: filter.tcp_range, udpRange: filter.udp_range },
+      filter: { mode: filter.mode, tcp_range: filter.tcp_range, udp_range: filter.udp_range },
     }),
+  stopWinDivertServices: () => invoke<string>("stop_windivert_services"),
   readList: (name: string) => invoke<string>("read_list", { name }),
   writeList: (name: string, contents: string) => invoke<void>("write_list", { name, contents }),
   diagnostics: () => invoke<DiagnosticReport>("diagnostics"),

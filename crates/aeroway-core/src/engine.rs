@@ -210,11 +210,16 @@ impl Engine {
         Ok(())
     }
 
-    pub fn set_game_filter(&self, state: GameFilterState) -> Result<()> {
+    pub fn set_game_filter(&self, update: crate::game_filter::GameFilterUpdate) -> Result<()> {
         let mut inner = self.inner.lock();
+        let state = game_filter::apply_update(&inner.game_filter, update);
         game_filter::write(&inner.paths.utils_dir, &state)?;
         inner.game_filter = state;
         Ok(())
+    }
+
+    pub fn stop_windivert_services(&self) -> Result<String> {
+        crate::windivert::stop_windivert_services()
     }
 
     pub fn read_list(&self, name: &str) -> Result<String> {

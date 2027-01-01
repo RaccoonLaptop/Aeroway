@@ -532,6 +532,43 @@ fn test_request_modes_deserialize() {
 }
 
 #[test]
+fn game_filter_mode_switch_keeps_custom_ports_and_defaults() {
+    let current = GameFilterState {
+        mode: "disabled".into(),
+        tcp_range: "2000-3000".into(),
+        udp_range: "4000-5000".into(),
+    };
+    for mode in ["all", "tcp", "udp", "disabled"] {
+        let next = game_filter::apply_update(
+            &current,
+            aeroway_core::game_filter::GameFilterUpdate {
+                mode: mode.into(),
+                tcp_range: None,
+                udp_range: None,
+            },
+        );
+        assert_eq!(next.mode, mode);
+        assert_eq!(next.tcp_range, "2000-3000");
+        assert_eq!(next.udp_range, "4000-5000");
+    }
+    let empty = GameFilterState {
+        mode: "tcp".into(),
+        tcp_range: String::new(),
+        udp_range: "   ".into(),
+    };
+    let fallback = game_filter::apply_update(
+        &empty,
+        aeroway_core::game_filter::GameFilterUpdate {
+            mode: "all".into(),
+            tcp_range: None,
+            udp_range: None,
+        },
+    );
+    assert_eq!(fallback.tcp_range, "1024-65535");
+    assert_eq!(fallback.udp_range, "1024-65535");
+}
+
+#[test]
 fn game_filter_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let state = GameFilterState {

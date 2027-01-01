@@ -49,6 +49,78 @@ pub fn stop_driver_services() {
     thread::sleep(Duration::from_millis(250));
 }
 
+#[cfg(windows)]
+const WIN_DIVERT_SERVICES: [&str; 3] = ["WinDivert", "WinDivert14", "Monkey"];
+
+/// Останавливает зависшие службы WinDivert, WinDivert14 и Monkey.
+///
+/// Без прав администратора показывает один запрос UAC на все три службы.
+pub fn stop_windivert_services() -> Result<String> {
+    #[cfg(windows)]
+    {
+        if !crate::admin::is_elevated() {
+            elevate_stop_windivert()?;
+        } else {
+            stop_windivert_direct();
+        }
+        thread::sleep(Duration::from_millis(800));
+        let still_running: Vec<&str> = WIN_DIVERT_SERVICES
+            .iter()
+            .copied()
+            .filter(|name| service_is_active(name))
+            .collect();
+        if still_running.is_empty() {
+            Ok("Службы WinDivert остановлены".into())
+        } else {
+            Err(AerowayError::msg(format!(
+                "не удалось остановить службы: {}",
+                still_running.join(", ")
+            )))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err(AerowayError::msg(
+            "остановка служб WinDivert доступна только на Windows",
+        ))
+    }
+}
+
+#[cfg(windows)]
+fn stop_windivert_direct() {
+    for name in WIN_DIVERT_SERVICES {
+        let _ = hidden_command("sc").args(["stop", name]).status();
+    }
+}
+
+#[cfg(windows)]
+fn elevate_stop_windivert() -> Result<()> {
+    let command = "sc stop WinDivert & sc stop WinDivert14 & sc stop Monkey & exit 0";
+    let script = format!(
+        "try {{ $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\cmd.exe\" -ArgumentList '/c {command}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; if ($null -eq $p) {{ exit 1223 }}; exit 0 }} catch {{ exit 1223 }}"
+    );
+    let status = hidden_command("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        .status()
+        .map_err(|err| AerowayError::msg(format!("не удалось запросить права администратора: {err}")))?;
+    if status.code() == Some(1223) || !status.success() {
+        return Err(AerowayError::msg("запрос прав администратора отменён"));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn service_is_active(name: &str) -> bool {
+    let Ok(output) = crate::hidden_command::hidden_command_capture("sc")
+        .args(["query", name])
+        .output()
+    else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&output.stdout).to_ascii_uppercase();
+    text.contains("RUNNING") || text.contains("START_PENDING") || text.contains("STOP_PENDING")
+}
+
 fn copy_retry(from: &Path, to: &Path) -> Result<()> {
     for attempt in 0..8 {
         match fs::copy(from, to) {

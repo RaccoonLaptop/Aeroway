@@ -2,7 +2,7 @@ use aeroway_core::bypass::BypassStatus;
 use aeroway_core::diagnostics::DiagnosticReport;
 use aeroway_core::engine::{AppSnapshot, Engine};
 use aeroway_core::strategies::{Strategy, StrategyValidation};
-use aeroway_core::game_filter::GameFilterState;
+use aeroway_core::game_filter::GameFilterUpdate;
 use aeroway_core::service_tools::{
     ActiveFakes, DiscordCacheReport, HostsCheck, HostsUpdateResult, IpsetState, IpsetUpdateResult,
 };
@@ -90,8 +90,17 @@ fn set_run_as_service(state: tauri::State<Arc<AppState>>, enabled: bool) -> Resu
 }
 
 #[tauri::command]
-fn set_game_filter(state: tauri::State<Arc<AppState>>, filter: GameFilterState) -> Result<(), String> {
+fn set_game_filter(state: tauri::State<Arc<AppState>>, filter: GameFilterUpdate) -> Result<(), String> {
     state.engine.set_game_filter(filter).map_err(err_text)
+}
+
+#[tauri::command]
+async fn stop_windivert_services(state: tauri::State<'_, Arc<AppState>>) -> Result<String, String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || engine.stop_windivert_services())
+        .await
+        .map_err(err_text)?
+        .map_err(err_text)
 }
 
 #[tauri::command]
@@ -563,6 +572,7 @@ pub fn run() {
             write_list,
             diagnostics,
             enable_tcp_timestamps,
+            stop_windivert_services,
             set_ipset_mode,
             update_ipset,
             check_hosts,

@@ -720,6 +720,7 @@ button { cursor: pointer; }
 .diag-check strong { display: block; font-size: 13px; }
 .diag-check p { margin: 2px 0 0; color: #f8fafc; font-size: 13px; }
 .diag-check small { display: block; margin-top: 4px; color: var(--muted); }
+.diag-check .btn { margin-top: 8px; }
 .diag-icon { font-weight: 800; line-height: 1.2; }
 .diag-check.ok { border-color: rgba(143, 212, 96, 0.35); }
 .diag-check.ok .diag-icon, .diag-check.ok strong { color: #8fd460; }

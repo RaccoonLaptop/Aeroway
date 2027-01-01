@@ -25,6 +25,37 @@ impl Default for GameFilterState {
     }
 }
 
+/// Запрос смены режима Game Filter. Пустые диапазоны сохраняют текущие порты.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameFilterUpdate {
+    pub mode: String,
+    #[serde(default)]
+    pub tcp_range: Option<String>,
+    #[serde(default)]
+    pub udp_range: Option<String>,
+}
+
+/// Собирает новое состояние: режим из запроса, порты из запроса или из текущего файла.
+pub fn apply_update(current: &GameFilterState, update: GameFilterUpdate) -> GameFilterState {
+    GameFilterState {
+        mode: normalize_mode(&update.mode),
+        tcp_range: kept_range(update.tcp_range.as_deref(), &current.tcp_range),
+        udp_range: kept_range(update.udp_range.as_deref(), &current.udp_range),
+    }
+}
+
+fn kept_range(requested: Option<&str>, current: &str) -> String {
+    if let Some(value) = requested.map(str::trim).filter(|value| !value.is_empty()) {
+        return value.to_string();
+    }
+    let current = current.trim();
+    if current.is_empty() {
+        DEFAULT_RANGE.into()
+    } else {
+        current.to_string()
+    }
+}
+
 impl GameFilterState {
     pub fn resolved_tcp(&self) -> &str {
         if self.mode == "all" || self.mode == "tcp" {

@@ -1574,8 +1574,15 @@ function DiagnosticsPage(props: { toast: (text: string) => void }) {
   const okCount = checks.filter((item) => item.status === "ok").length;
   const warnCount = checks.filter((item) => item.status === "warn").length;
   const errorCount = checks.filter((item) => item.status === "error").length;
+  const [stoppingWinDivert, setStoppingWinDivert] = useState(false);
   const timestampsOff = checks.some((item) => item.id === "tcp-timestamps" && item.status !== "ok");
   const hostsNeedsUpdate = checks.some((item) => item.id === "hosts" && (item.status === "warn" || item.status === "error"));
+  const winDivertStuck = checks.some(
+    (item) =>
+      item.id === "windivert-conflict" &&
+      item.status === "warn" &&
+      item.summary.includes("служба активна при остановленном обходе"),
+  );
   return (
     <section className="diagnostics-page">
       <div className="diag-head">
@@ -1695,6 +1702,26 @@ function DiagnosticsPage(props: { toast: (text: string) => void }) {
                 <strong>{item.name}</strong>
                 <p>{item.summary}</p>
                 {item.detail && <small>{item.detail}</small>}
+                {item.id === "windivert-conflict" && winDivertStuck && (
+                  <button
+                    className="btn"
+                    disabled={stoppingWinDivert}
+                    onClick={async () => {
+                      setStoppingWinDivert(true);
+                      try {
+                        const message = await api.stopWinDivertServices();
+                        setReport(await api.diagnostics());
+                        props.toast(message || "Службы WinDivert остановлены");
+                      } catch (err) {
+                        props.toast(String(err));
+                      } finally {
+                        setStoppingWinDivert(false);
+                      }
+                    }}
+                  >
+                    {stoppingWinDivert ? "Остановка…" : "Остановить WinDivert"}
+                  </button>
+                )}
               </div>
             </article>
           ))}

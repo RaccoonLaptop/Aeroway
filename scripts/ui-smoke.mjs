@@ -242,6 +242,27 @@ async function assertStrategyEditor(page, viewport) {
   await page.waitForSelector(".strategy-editor", { state: "detached", timeout: 8000 });
 }
 
+async function assertStuckWinDivert(page, previewUrl) {
+  const url = new URL(previewUrl);
+  url.searchParams.set("page", "diagnostics");
+  url.searchParams.set("windivert", "stuck");
+  await page.goto(url.toString(), { waitUntil: "networkidle" });
+  await page.waitForSelector(".diag-check", { timeout: 8000 });
+  const card = page.locator(".diag-check", { hasText: "Служба WinDivert" });
+  const button = card.getByRole("button", { name: "Остановить WinDivert" });
+  if (!(await button.count())) {
+    throw new Error("в карточке зависшей службы WinDivert нет кнопки Остановить WinDivert");
+  }
+  await button.click();
+  await page.waitForTimeout(300);
+  if (await card.getByRole("button", { name: "Остановить WinDivert" }).count()) {
+    throw new Error("после остановки WinDivert кнопка осталась в карточке");
+  }
+  if (!(await card.getByText("нет зависшего экземпляра").count())) {
+    throw new Error("после остановки WinDivert карточка не стала зелёной");
+  }
+}
+
 async function main() {
   const { chromium } = loadPlaywright();
   await mkdir(outDir, { recursive: true });
@@ -364,6 +385,23 @@ async function main() {
           await page.waitForTimeout(250);
           if (await page.locator(".diag-check", { hasText: "Макет браузера" }).count()) {
             throw new Error("карточка макета браузера попала в список проверок");
+          }
+          const winDivertCard = page.locator(".diag-check", { hasText: "Служба WinDivert" });
+          if (await winDivertCard.getByRole("button", { name: "Остановить WinDivert" }).count()) {
+            throw new Error("кнопка Остановить WinDivert видна при статусе OK");
+          }
+          if (viewport.tag === "1280x800") {
+            await assertStuckWinDivert(page, preview.url);
+          }
+        }
+        if (slug === "service") {
+          for (const mode of ["TCP+UDP", "Только TCP", "Только UDP", "Выключить"]) {
+            await page.getByRole("button", { name: mode }).click();
+            await page.waitForTimeout(150);
+            const toast = await page.locator(".toast").allInnerTexts();
+            if (toast.some((text) => text.includes("missing field") || text.includes("tcp_range"))) {
+              throw new Error(`режим Game Filter ${mode} завершился ошибкой: ${toast.join(" | ")}`);
+            }
           }
         }
         if (slug === "strategies") {

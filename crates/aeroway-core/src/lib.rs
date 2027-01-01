@@ -21,6 +21,7 @@ pub mod winws_probe;
 pub mod winws_syntax;
 pub mod service_tools;
 pub mod settings;
+pub mod single_instance;
 pub mod strategies;
 pub mod targets;
 pub mod test_runner;

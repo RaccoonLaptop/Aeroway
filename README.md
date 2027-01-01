@@ -21,8 +21,6 @@
 
 Удобная оболочка для стратегий [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) и движка [zapret2](https://github.com/bol-van/zapret2) (`winws2`). Не нужно разбираться в командной строке: выберите стратегию и нажмите **Запустить**.
 
-Уже установленная Aeroway обновляется сама, а переход с версии 2.1.20 сохраняет ваши настройки, личные стратегии и списки.
-
 Новости и вопросы — в [Telegram-канале Aeroway](https://t.me/AerowayUI).
 
 <p align="center">

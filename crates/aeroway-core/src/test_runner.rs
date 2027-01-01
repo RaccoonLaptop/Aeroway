@@ -314,11 +314,60 @@ fn legacy_kind(value: &serde_json::Value) -> TestKind {
     }
 }
 
+fn launch_failed_result(
+    strategy: &Strategy,
+    kind: TestKind,
+    fail_count: usize,
+    detail: &str,
+) -> StrategyTestResult {
+    let mut failed = StrategyTestResult {
+        strategy_id: strategy.id.clone(),
+        strategy_name: strategy.name.clone(),
+        score: -1000,
+        ok_count: 0,
+        fail_count,
+        avg_latency_ms: None,
+        pass_percent: 0,
+        avg_ping_ms: None,
+        rank: None,
+        dpi_blocked: false,
+        kind,
+        checks: vec![TargetCheck {
+            key: "winws2".into(),
+            group: "Система".into(),
+            ok: false,
+            latency_ms: None,
+            ping_ms: None,
+            detail: detail.to_string(),
+            http: None,
+            tls12: None,
+            tls13: None,
+            dpi: None,
+        }],
+    };
+    failed.refresh_metrics();
+    failed
+}
+
 fn mode_slot(progress: &mut TestProgress, kind: TestKind) -> &mut TestModeProgress {
     match kind {
         TestKind::Dpi => &mut progress.dpi,
         TestKind::Standard => &mut progress.standard,
     }
+}
+
+/// Итог стандартной HTTPS-проверки: полученный статус или сетевой сбой.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StandardHttpResult {
+    /// Сервер ответил любым HTTP-кодом после успешного TLS/HTTP обмена.
+    Status(u16),
+    /// Таймаут, обрыв, ошибка TLS или другая сетевая ошибка.
+    Failed,
+}
+
+/// В стандартном тесте успех — любой полученный HTTP-ответ, как `curl` с кодом 0.
+pub fn standard_http_ok(result: StandardHttpResult) -> bool {
+    matches!(result, StandardHttpResult::Status(_))
 }
 
 /// Проверяет HTTPS/TLS цель и измеряет время ответа.
@@ -328,6 +377,7 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
         .timeout(timeout_dur)
         .danger_accept_invalid_certs(false)
         .redirect(reqwest::redirect::Policy::limited(5))
+        .no_proxy()
         .user_agent("AerowayStrategyTest/3.0")
         .build();
     let key = url.to_string();
@@ -336,7 +386,7 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
             Ok(resp) => {
                 let ms = started.elapsed().as_millis() as u64;
                 let status = resp.status();
-                let ok = status.is_success() || status.is_redirection() || status.as_u16() == 403;
+                let ok = standard_http_ok(StandardHttpResult::Status(status.as_u16()));
                 TargetCheck {
                     key,
                     group: String::new(),
@@ -383,14 +433,12 @@ async fn check_tls(url: &str, version: reqwest::tls::Version, timeout_dur: Durat
         .timeout(timeout_dur)
         .min_tls_version(version)
         .max_tls_version(version)
+        .no_proxy()
         .user_agent("AerowayStrategyTest/3.0")
         .build();
     match client {
         Ok(client) => match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() || resp.status().is_redirection() || resp.status().as_u16() == 403 => {
-                "OK".into()
-            }
-            Ok(_) => "Сбой".into(),
+            Ok(_) => "OK".into(),
             Err(_) => "Сбой".into(),
         },
         Err(_) => "UNSUP".into(),
@@ -572,38 +620,34 @@ impl TestController {
             }
 
             let start = bypass.start(&paths, strategy, &ctx, LaunchMode::Process);
-            if start.is_err() && cfg!(windows) {
-                let mut failed = StrategyTestResult {
-                    strategy_id: strategy.id.clone(),
-                    strategy_name: strategy.name.clone(),
-                    score: -1000,
-                    ok_count: 0,
-                    fail_count: targets.len(),
-                    avg_latency_ms: None,
-                    pass_percent: 0,
-                    avg_ping_ms: None,
-                    rank: None,
-                    dpi_blocked: false,
-                    kind,
-                    checks: vec![TargetCheck {
-                        key: "winws2".into(),
-                        group: "Система".into(),
-                        ok: false,
-                        latency_ms: None,
-                        ping_ms: None,
-                        detail: "не удалось запустить winws2".into(),
-                        http: None,
-                        tls12: None,
-                        tls13: None,
-                        dpi: None,
-                    }],
-                };
-                failed.refresh_metrics();
-                results.push(failed);
+            if let Err(err) = start {
+                let failed = launch_failed_result(strategy, kind, targets.len(), &err.to_string());
+                results.push(failed.clone());
+                let mut progress = self.progress.lock();
+                progress.results = results.clone();
+                progress.message = err.to_string();
+                sort_results(&mut progress.results);
+                let sorted = progress.results.clone();
+                mode_slot(&mut progress, kind).results = sorted;
+                mode_slot(&mut progress, kind).message = err.to_string();
                 continue;
             }
 
             tokio::time::sleep(Duration::from_millis(700)).await;
+            if cfg!(windows) && !bypass.status().running {
+                let detail = "winws2.exe завершился сразу после запуска: процесс не остался в работе";
+                let failed = launch_failed_result(strategy, kind, targets.len(), detail);
+                results.push(failed.clone());
+                let mut progress = self.progress.lock();
+                progress.results = results.clone();
+                progress.message = detail.into();
+                sort_results(&mut progress.results);
+                let sorted = progress.results.clone();
+                mode_slot(&mut progress, kind).results = sorted;
+                mode_slot(&mut progress, kind).message = detail.into();
+                let _ = bypass.stop();
+                continue;
+            }
             let checks = probe_targets(&targets, &self.cancel, kind, dpi_payload.as_deref()).await;
             let _ = bypass.stop();
 
@@ -795,7 +839,7 @@ async fn probe_targets(
 
 #[cfg(test)]
 mod net_error_tests {
-    use super::friendly_net_error;
+    use super::{friendly_net_error, standard_http_ok, StandardHttpResult};
 
     #[test]
     fn raw_reqwest_errors_become_short_russian_labels() {
@@ -805,5 +849,22 @@ mod net_error_tests {
         );
         assert_eq!(friendly_net_error("operation timed out"), "Таймаут");
         assert_eq!(friendly_net_error("connection reset by peer"), "Сброс");
+    }
+
+    #[test]
+    fn standard_http_accepts_any_completed_response() {
+        for status in [200, 301, 400, 403, 404, 405, 500] {
+            assert!(
+                standard_http_ok(StandardHttpResult::Status(status)),
+                "HTTP {status} должен считаться успехом стандартного теста"
+            );
+        }
+        assert!(!standard_http_ok(StandardHttpResult::Failed));
+        assert_eq!(friendly_net_error("operation timed out"), "Таймаут");
+        assert_eq!(
+            friendly_net_error("error sending request for url (https://i.ytimg.com/)"),
+            "Сбой"
+        );
+        assert_eq!(friendly_net_error("tls handshake eof"), "Сбой");
     }
 }

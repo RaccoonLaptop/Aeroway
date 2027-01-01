@@ -266,7 +266,7 @@ fn windows_checks(paths: &AerowayPaths, bypass: &BypassStatus) -> Vec<Diagnostic
             "Отключите SmartByte в services.msc.",
         ),
         windivert_files_check(paths),
-        foreign_bypass_check(paths, bypass, &services),
+        foreign_bypass_check(bypass, &services),
         windivert_conflict_check(bypass, &services),
         vpn_check(&services),
         secure_dns_check(),
@@ -529,13 +529,12 @@ fn vpn_check(services: &[ServiceInfo]) -> DiagnosticCheck {
 }
 
 #[cfg(windows)]
-fn foreign_bypass_check(paths: &AerowayPaths, bypass: &BypassStatus, services: &[ServiceInfo]) -> DiagnosticCheck {
+fn foreign_bypass_check(bypass: &BypassStatus, services: &[ServiceInfo]) -> DiagnosticCheck {
     let names = ["GoodbyeDPI", "discordfix_zapret", "winws1", "winws2", "zapret"];
     let mut found = Vec::new();
     for name in names {
         if let Some(service) = services.iter().find(|item| item.name.eq_ignore_ascii_case(name)) {
             let ours = name.eq_ignore_ascii_case("zapret")
-                && !paths.preview
                 && bypass.running
                 && bypass.mode == crate::bypass::LaunchMode::Service;
             if !ours {

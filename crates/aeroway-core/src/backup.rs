@@ -69,10 +69,7 @@ pub fn parse_backup(json: &str) -> Result<AerowayBackup> {
 }
 
 pub fn apply_backup(paths: &AerowayPaths, backup: &AerowayBackup) -> Result<String> {
-    let mut settings = backup.settings.clone();
-    if paths.preview {
-        settings.run_as_service = false;
-    }
+    let settings = backup.settings.clone();
     settings.save(&paths.settings_json)?;
     youtube_ws::write_mode(&paths.utils_dir, settings.youtube_ws)?;
     game_filter::write(&paths.utils_dir, &backup.game_filter)?;

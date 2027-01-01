@@ -80,9 +80,6 @@ impl Engine {
                 .map(|s| s.id.clone())
                 .unwrap_or_else(|| "general".into());
         }
-        if paths.preview {
-            settings.run_as_service = false;
-        }
         if settings.hide_windivert {
             let _ = windivert::apply_hide(&paths, true);
         }
@@ -90,7 +87,6 @@ impl Engine {
         let lists = lists::list_files(&paths.lists_dir)?;
         let tests = TestController::new();
         tests.restore(test_runner::load_store(&paths.test_results_json));
-        let preview = paths.preview;
         Ok(Self {
             inner: Arc::new(Mutex::new(EngineInner {
                 paths,
@@ -100,11 +96,7 @@ impl Engine {
                 lists,
                 net_flow: NetFlow::default(),
             })),
-            bypass: {
-                let bypass = BypassController::new();
-                bypass.set_preview(preview);
-                bypass
-            },
+            bypass: BypassController::new(),
             tests,
         })
     }
@@ -153,9 +145,7 @@ impl Engine {
         let inner = self.inner.lock();
         let strategy = inner.catalog.get(strategy_id)?.clone();
         let ctx = launch_context(&inner);
-        let mode = if inner.paths.preview {
-            LaunchMode::Process
-        } else if inner.settings.run_as_service {
+        let mode = if inner.settings.run_as_service {
             LaunchMode::Service
         } else {
             LaunchMode::Process
@@ -200,11 +190,6 @@ impl Engine {
 
     pub fn set_run_as_service(&self, enabled: bool) -> Result<()> {
         let mut inner = self.inner.lock();
-        if inner.paths.preview && enabled {
-            return Err(AerowayError::msg(
-                "в режиме Preview служба Windows недоступна, чтобы не трогать глобальный Aeroway",
-            ));
-        }
         inner.settings.run_as_service = enabled;
         inner.settings.save(&inner.paths.settings_json)?;
         Ok(())
@@ -253,9 +238,6 @@ impl Engine {
         let report = crate::backup::apply_backup(&inner.paths, &backup)?;
         inner.settings = AppSettings::load(&inner.paths.settings_json);
         inner.settings.youtube_ws = youtube_ws::read_mode(&inner.paths.utils_dir);
-        if inner.paths.preview {
-            inner.settings.run_as_service = false;
-        }
         let _ = windivert::apply_hide(&inner.paths, inner.settings.hide_windivert);
         inner.catalog = StrategyCatalog::load_merged(&inner.paths.strategies_json, &inner.paths.user_strategies_json)?;
         inner.lists = lists::list_files(&inner.paths.lists_dir)?;
@@ -320,9 +302,6 @@ impl Engine {
         let _ = windivert::apply_hide(&inner.paths, false);
         youtube_ws::write_mode(&inner.paths.utils_dir, defaults.youtube_ws)?;
         inner.settings = defaults;
-        if inner.paths.preview {
-            inner.settings.run_as_service = false;
-        }
         inner.settings.save(&inner.paths.settings_json)?;
         Ok(())
     }
@@ -367,9 +346,7 @@ impl Engine {
                 .ok()
                 .cloned()
                 .map(|s| {
-                    let mode = if inner.paths.preview {
-                        LaunchMode::Process
-                    } else if inner.settings.run_as_service {
+                    let mode = if inner.settings.run_as_service {
                         LaunchMode::Service
                     } else {
                         LaunchMode::Process

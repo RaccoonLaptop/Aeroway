@@ -47,8 +47,6 @@ struct Inner {
     strategy_name: Option<String>,
     mode: LaunchMode,
     started_at: Option<Instant>,
-    preview: bool,
-    preview_started_service: bool,
 }
 
 /// Управляет процессом или службой winws2.
@@ -74,15 +72,8 @@ impl BypassController {
                 strategy_name: None,
                 mode: LaunchMode::Process,
                 started_at: None,
-                preview: false,
-                preview_started_service: false,
             })),
         }
-    }
-
-    /// Помечает контроллер как Preview: глобальная служба zapret больше не считается своей.
-    pub fn set_preview(&self, preview: bool) {
-        self.inner.lock().preview = preview;
     }
 
     pub fn logs(&self) -> Vec<WinwsLogLine> {
@@ -107,12 +98,7 @@ impl BypassController {
                 Err(_) => {}
             }
         }
-        let service_running = if inner.preview {
-            inner.preview_started_service && service_is_running()
-        } else {
-            service_is_running()
-        };
-        let running = inner.child.is_some() || service_running || inner.started_at.is_some();
+        let running = inner.child.is_some() || service_is_running() || inner.started_at.is_some();
         BypassStatus {
             running,
             strategy_id: inner.strategy_id.clone(),
@@ -142,14 +128,7 @@ impl BypassController {
         let args = expand_args(strategy, ctx);
         match mode {
             LaunchMode::Process => self.start_process(paths, strategy, &exe, &args)?,
-            LaunchMode::Service => {
-                if paths.preview {
-                    return Err(AerowayError::msg(
-                        "в режиме Preview служба Windows недоступна, чтобы не трогать глобальный Aeroway",
-                    ));
-                }
-                self.start_service(paths, strategy, &exe, &args)?;
-            }
+            LaunchMode::Service => self.start_service(paths, strategy, &exe, &args)?,
         }
         Ok(self.status())
     }
@@ -186,6 +165,14 @@ impl BypassController {
             spawn_log_reader(stderr, self.logs.clone(), "stderr");
         }
         thread::sleep(Duration::from_millis(400));
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            thread::sleep(Duration::from_millis(80));
+        }
+        if let Err(err) = ensure_spawned_process_alive(&mut child, &self.logs()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err);
+        }
         let mut inner = self.inner.lock();
         inner.child = Some(child);
         inner.strategy_id = Some(strategy.id.clone());
@@ -246,7 +233,6 @@ impl BypassController {
         inner.strategy_name = Some(strategy.name.clone());
         inner.mode = LaunchMode::Service;
         inner.started_at = Some(Instant::now());
-        inner.preview_started_service = inner.preview;
         Ok(())
     }
 
@@ -256,33 +242,67 @@ impl BypassController {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let preview = inner.preview;
-        let preview_started_service = inner.preview_started_service;
         drop(inner);
-        if preview {
-            if preview_started_service {
-                let _ = hidden_command("sc").args(["stop", "zapret"]).status();
-            }
-        } else {
-            kill_winws2();
-            let _ = hidden_command("sc").args(["stop", "zapret"]).status();
-            windivert::stop_driver_services();
-        }
+        kill_winws2();
+        let _ = hidden_command("sc").args(["stop", "zapret"]).status();
+        windivert::stop_driver_services();
         let mut inner = self.inner.lock();
         inner.strategy_id = None;
         inner.strategy_name = None;
         inner.started_at = None;
-        inner.preview_started_service = false;
         Ok(())
     }
+}
+
+/// Проверяет, что только что запущенный процесс ещё жив.
+///
+/// Если процесс уже завершился, возвращает русскую ошибку с кодом выхода
+/// или последними строками журнала.
+pub fn ensure_spawned_process_alive(child: &mut Child, logs: &[WinwsLogLine]) -> Result<()> {
+    match child.try_wait() {
+        Ok(None) => Ok(()),
+        Ok(Some(status)) => Err(AerowayError::msg(immediate_exit_message(
+            status.code(),
+            logs,
+        ))),
+        Err(err) => Err(AerowayError::msg(format!(
+            "winws2.exe завершился сразу после запуска: не удалось проверить процесс ({err})"
+        ))),
+    }
+}
+
+/// Собирает текст ошибки немедленного выхода winws2.
+pub fn immediate_exit_message(code: Option<i32>, logs: &[WinwsLogLine]) -> String {
+    let recent: Vec<String> = logs
+        .iter()
+        .rev()
+        .map(|line| line.text.trim())
+        .filter(|text| !text.is_empty())
+        .take(4)
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let detail = if recent.is_empty() {
+        match code {
+            Some(code) => format!("код выхода {code}"),
+            None => "процесс завершился без кода выхода".into(),
+        }
+    } else {
+        recent.join("; ")
+    };
+    format!("winws2.exe завершился сразу после запуска: {detail}")
 }
 
 fn kill_winws2() {
     #[cfg(windows)]
     {
-        let _ = hidden_command("taskkill")
-            .args(["/F", "/IM", "winws2.exe", "/T"])
-            .status();
+        for image in ["winws2.exe", "winws.exe"] {
+            let _ = hidden_command("taskkill")
+                .args(["/F", "/IM", image, "/T"])
+                .status();
+        }
     }
 }
 

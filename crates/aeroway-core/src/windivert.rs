@@ -12,9 +12,7 @@ const HIDE_SYS: &str = "Monkey64.sys";
 
 /// Включает или выключает скрытие WinDivert пакетом bol-van (служба Monkey).
 pub fn apply_hide(paths: &AerowayPaths, hide: bool) -> Result<()> {
-    if !paths.preview {
-        stop_driver_services();
-    }
+    stop_driver_services();
     let source = paths.windivert_dir.join(if hide { "hide" } else { "stock" });
     if !source.join(DLL).exists() {
         return Err(AerowayError::msg(
@@ -30,10 +28,8 @@ pub fn apply_hide(paths: &AerowayPaths, hide: bool) -> Result<()> {
         copy_retry(&source.join(STOCK_SYS), &paths.bin_dir.join(STOCK_SYS))?;
         copy_retry(&source.join(DLL), &paths.bin_dir.join(DLL))?;
         delete_retry(&paths.bin_dir.join(HIDE_SYS))?;
-        if !paths.preview {
-            let _ = hidden_command("sc").args(["stop", "Monkey"]).status();
-            let _ = hidden_command("sc").args(["delete", "Monkey"]).status();
-        }
+        let _ = hidden_command("sc").args(["stop", "Monkey"]).status();
+        let _ = hidden_command("sc").args(["delete", "Monkey"]).status();
     }
     Ok(())
 }

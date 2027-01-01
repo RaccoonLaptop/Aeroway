@@ -656,11 +656,21 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("ошибка запуска Tauri")
         .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
-                if code.is_none() {
-                    api.prevent_exit();
-                    destroy_main_window(app);
+            match event {
+                tauri::RunEvent::ExitRequested { api, code, .. } => {
+                    if code.is_none() {
+                        api.prevent_exit();
+                        destroy_main_window(app);
+                    } else if let Some(state) = app.try_state::<Arc<AppState>>() {
+                        let _ = state.engine.stop();
+                    }
                 }
+                tauri::RunEvent::Exit => {
+                    if let Some(state) = app.try_state::<Arc<AppState>>() {
+                        let _ = state.engine.stop();
+                    }
+                }
+                _ => {}
             }
         });
 }

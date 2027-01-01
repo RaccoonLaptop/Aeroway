@@ -1092,9 +1092,78 @@ fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
     engine_paths.test_results_json = data.path().join("test_results.json");
     engine_paths.user_strategies_json = data.path().join("user_strategies.json");
     let engine = Engine::load_from(engine_paths).unwrap();
-    let err = engine.set_run_as_service(true).unwrap_err().to_string();
-    assert!(err.contains("Preview"));
-    assert!(!engine.snapshot().unwrap().settings.run_as_service);
+    engine.set_run_as_service(true).unwrap();
+    assert!(engine.snapshot().unwrap().settings.run_as_service);
+    assert!(engine.snapshot().unwrap().preview);
+    engine.stop().unwrap();
+}
+
+#[test]
+fn preview_runtime_matches_production_cleanup() {
+    let source = std::fs::read_to_string(repo_root().join("crates/aeroway-core/src/bypass.rs")).unwrap();
+    assert!(!source.contains("preview_started_service"));
+    assert!(!source.contains("в режиме Preview служба Windows недоступна"));
+    assert!(source.contains("kill_winws2()"));
+    assert!(source.contains("windivert::stop_driver_services()"));
+    let windivert = std::fs::read_to_string(repo_root().join("crates/aeroway-core/src/windivert.rs")).unwrap();
+    assert!(!windivert.contains("if !paths.preview"));
+    let engine = std::fs::read_to_string(repo_root().join("crates/aeroway-core/src/engine.rs")).unwrap();
+    assert!(!engine.contains("в режиме Preview служба Windows недоступна"));
+}
+
+#[test]
+fn immediate_process_exit_is_reported_in_russian() {
+    use aeroway_core::bypass::{ensure_spawned_process_alive, immediate_exit_message, WinwsLogLine};
+    use std::process::{Command, Stdio};
+    use std::thread;
+    use std::time::Duration;
+
+    let mut command = if cfg!(windows) {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "echo boom 1>&2 & exit 7"]);
+        cmd
+    } else {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo boom >&2; exit 7"]);
+        cmd
+    };
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn failing process");
+    thread::sleep(Duration::from_millis(250));
+    let logs = vec![WinwsLogLine {
+        ts_ms: 0,
+        stream: "stderr".into(),
+        text: "boom".into(),
+    }];
+    let err = ensure_spawned_process_alive(&mut child, &logs)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("winws2.exe завершился сразу после запуска"));
+    assert!(err.contains("boom"));
+    assert!(immediate_exit_message(Some(7), &[]).contains("код выхода 7"));
+
+    let mut alive = if cfg!(windows) {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "ping -n 3 127.0.0.1 >NUL"]);
+        cmd
+    } else {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("2");
+        cmd
+    };
+    let mut running = alive
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn live process");
+    ensure_spawned_process_alive(&mut running, &[]).unwrap();
+    let _ = running.kill();
+    let _ = running.wait();
 }
 
 fn fs_write_preview_install(root: &std::path::Path) {

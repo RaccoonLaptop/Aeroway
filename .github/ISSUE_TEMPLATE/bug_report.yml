@@ -19,8 +19,8 @@ body:
     id: windows-version
     attributes:
       label: Версия Windows
-      description: Windows 10 или Windows 11 и номер сборки, если знаете.
-      placeholder: Windows 11 24H2
+      description: Windows 10 или Windows 11 и номер сборки. Его видно в Параметрах → Система → О системе.
+      placeholder: Windows 11 24H2, сборка 26100
     validations:
       required: true
   - type: input

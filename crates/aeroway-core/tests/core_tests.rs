@@ -211,7 +211,11 @@ fn parse_update_json_from_repo() {
         UpdateManifest::parse(&packaged).unwrap(),
         manifest
     );
-    assert!(is_newer("3.0.0", &manifest.version) || manifest.version == "3.0.0");
+    assert_eq!(manifest.version, "3.0.0");
+    assert_eq!(
+        manifest.installer_url,
+        "https://github.com/RaccoonLaptop/Aeroway/releases/download/v3.0.0/Aeroway-Setup.exe"
+    );
 }
 
 #[test]

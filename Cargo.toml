@@ -4,6 +4,7 @@ members = [
     "crates/aeroway-core",
     "apps/aeroway-tauri/src-tauri",
 ]
+# legacy/v2.1.20 — архив C#/WPF и не входит в workspace.
 
 [workspace.package]
 version = "3.0.0"

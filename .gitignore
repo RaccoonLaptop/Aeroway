@@ -22,10 +22,11 @@ bin/
 !packaging/zapret/bin/**
 obj/
 
-# Local archives and installers in the repo root
-/*.zip
-/*.exe
-/*.msi
+# Local archives and installers
+*.zip
+*.exe
+*.msi
+!packaging/**/*.exe
 
 # Logs and caches
 *.log

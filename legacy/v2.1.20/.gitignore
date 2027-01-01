@@ -1,0 +1,32 @@
+# Build artifacts
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.cache
+*.log
+
+# IDE
+.vs/
+.idea/
+
+# Build output (inside project folder)
+dist/
+build/
+bin/
+!packaging/zapret/bin/
+!packaging/zapret/bin/**
+obj/
+
+tools/innosetup/
+Thumbs.db
+Desktop.ini
+
+# Private docs (local only — not published to GitHub)
+AGENTS.md
+docs/project/
+_private/
+ПРОЧТИ-МЕНЯ.txt
+reference/
+Assets/icon-readme-1024.png
+Assets/icon-exact-1024.png

@@ -5,8 +5,9 @@ use std::process::{Child, ExitStatus};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const DRY_RUN_TIMEOUT: Duration = Duration::from_secs(5);
+const DRY_RUN_TIMEOUT: Duration = Duration::from_secs(10);
 const LIVE_PROBE: Duration = Duration::from_millis(650);
+static PROBE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 struct ProbeOutput {
     success: bool,
@@ -30,12 +31,30 @@ pub fn probe_strategy_args(exe: &Path, args: &[String]) -> Result<(), String> {
     if !exe.exists() {
         return Err("не найден winws2".into());
     }
+    // Параллельные core_tests одновременно поднимают несколько winws2.exe.
+    // Один проход проверки за раз убирает гонку старта Cygwin и повторного dry-run.
+    let _guard = PROBE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let dry = run_until_exit(exe, args, true, DRY_RUN_TIMEOUT)?;
     if dry_run_unsupported(&dry) {
         let live = run_for(exe, args, LIVE_PROBE)?;
         return interpret(&live);
     }
-    interpret(&dry)
+    match interpret(&dry) {
+        Ok(()) => Ok(()),
+        Err(err) if retryable_dry_run(&dry) => {
+            thread::sleep(Duration::from_millis(250));
+            let again = run_until_exit(exe, args, true, DRY_RUN_TIMEOUT)?;
+            let _ = err;
+            interpret(&again)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn retryable_dry_run(output: &ProbeOutput) -> bool {
+    !output.success
+        && first_problem_line(&output.stderr).is_none()
+        && first_problem_line(&output.stdout).is_none()
 }
 
 fn run_until_exit(exe: &Path, args: &[String], dry_run: bool, timeout: Duration) -> Result<ProbeOutput, String> {
@@ -157,6 +176,7 @@ fn interpret(output: &ProbeOutput) -> Result<(), String> {
             .unwrap_or_else(|| "неизвестен".into());
         let line = last_meaningful_line(&output.stderr)
             .or_else(|| last_meaningful_line(&output.stdout))
+            .filter(|line| !is_info_line(line))
             .unwrap_or_else(|| format!("код выхода {code}"));
         return Err(format!("Ошибка winws2: {line}"));
     }
@@ -215,6 +235,10 @@ fn is_info_line(line: &str) -> bool {
         || lower.contains("user defined desync profile")
         || lower.contains("lua_compat_ver")
         || lower.contains("command line parameters verified")
+        || lower.contains("ip/subnets")
+        || (lower.contains("loaded ") && lower.contains(" hosts from "))
+        || lower.contains("loading ipset")
+        || lower.contains("lists summary")
 }
 
 fn last_meaningful_line(text: &str) -> Option<String> {
@@ -251,6 +275,28 @@ mod tests {
             "we have 1 user defined desync template(s)\ntemplate 'h' not found\n",
         ));
         assert_eq!(report.unwrap_err(), "Ошибка winws2: template 'h' not found");
+    }
+
+    #[test]
+    fn ipset_load_info_is_not_reported_as_the_error() {
+        let report = interpret(&output(
+            false,
+            1,
+            "Loaded 1 ip/subnets from /lists/ipset-all.txt\n",
+        ));
+        let err = report.unwrap_err();
+        assert_eq!(err, "Ошибка winws2: код выхода 1");
+        assert!(!err.contains("ip/subnets"), "{err}");
+    }
+
+    #[test]
+    fn ipset_load_info_with_exit_zero_is_valid() {
+        let report = interpret(&output(
+            true,
+            0,
+            "Loaded 1 ip/subnets from /lists/ipset-all.txt\ncommand line parameters verified\n",
+        ));
+        assert!(report.is_ok(), "{report:?}");
     }
 
     #[test]

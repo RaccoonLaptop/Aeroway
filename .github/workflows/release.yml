@@ -6,12 +6,19 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза (например, v3.0.0)"
+        required: true
+        default: "v3.0.0"
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -20,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,9 +35,15 @@ jobs:
       - name: Сверить тег с Cargo.toml
         id: tag
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            tag="${INPUT_TAG}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
           if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "Тег '$tag' должен выглядеть как v3.0.0"
             exit 1
@@ -41,6 +55,7 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   installer:
     name: Aeroway-Setup и GitHub Release
@@ -113,12 +128,19 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.version-check.outputs.tag }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = $env:GITHUB_REF_NAME.Trim()
+          $tag = $env:RELEASE_TAG.Trim()
           $setup = "dist/Aeroway-Setup.exe"
           $notesFile = "packaging/release-notes-$tag.md"
           $hasNotes = Test-Path $notesFile
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            git tag -f $tag $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "не удалось обновить локальный тег $tag" }
+            git push origin "refs/tags/$tag" --force
+            if ($LASTEXITCODE -ne 0) { throw "не удалось обновить тег $tag на GitHub" }
+          }
           gh release view $tag --json tagName
           if ($LASTEXITCODE -eq 0) {
             if ($hasNotes) {

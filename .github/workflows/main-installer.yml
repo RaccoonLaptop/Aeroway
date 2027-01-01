@@ -1,0 +1,82 @@
+# Пуш в main собирает продакшн Aeroway-Setup.exe как артефакт.
+# В GitHub Release этот workflow ничего не публикует.
+name: Продакшн-установщик main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-setup:
+    name: Сборка Aeroway-Setup.exe
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/aeroway-tauri/package-lock.json
+
+      - name: Сборка фронтенда
+        working-directory: apps/aeroway-tauri
+        run: |
+          npm ci
+          npm run build
+
+      - name: Сборка Aeroway
+        run: cargo build -p aeroway-tauri --release --locked
+
+      - name: Установка Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe не найден" }
+
+      - name: Подготовка и сборка Aeroway-Setup.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = "build/staging"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item "target/release/aeroway-tauri.exe" "$stage/Aeroway.exe"
+          Copy-Item "packaging/strategies.json" "$stage/strategies.json"
+          New-Item -ItemType Directory -Path "$stage/zapret" | Out-Null
+          Copy-Item "packaging/zapret/bin" "$stage/zapret/bin" -Recurse
+          Copy-Item "packaging/zapret/lua" "$stage/zapret/lua" -Recurse
+          New-Item -ItemType Directory -Path "$stage/lists" | Out-Null
+          Copy-Item "packaging/lists/*.txt" "$stage/lists/"
+          New-Item -ItemType Directory -Path "$stage/windivert/hide" | Out-Null
+          New-Item -ItemType Directory -Path "$stage/windivert/stock" | Out-Null
+          Copy-Item "packaging/windivert/hide/*" "$stage/windivert/hide/"
+          Copy-Item "packaging/windivert/stock/*" "$stage/windivert/stock/"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          & $iscc "installer\Aeroway.iss"
+          if ($LASTEXITCODE -ne 0) { throw "не собрался Aeroway-Setup" }
+          if (-not (Test-Path "dist/Aeroway-Setup.exe")) { throw "нет dist/Aeroway-Setup.exe" }
+          if (Test-Path "dist/Aeroway-Preview-Setup.exe") { throw "Preview не собирается на main" }
+          if (Get-ChildItem dist -Filter "Aeroway-Dev.zip") { throw "Aeroway-Dev.zip не собирается на main" }
+
+      - name: Загрузка Aeroway-Setup.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aeroway-Setup
+          path: dist/Aeroway-Setup.exe
+          if-no-files-found: error

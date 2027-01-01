@@ -1,0 +1,132 @@
+# Декларативный сценарий для `tauri-pilot run scripts/pilot-smoke.toml`.
+# Требует debug-сборку Aeroway с feature `pilot` и конфигом tauri.pilot.conf.json.
+
+[connect]
+timeout_ms = 8000
+
+[scenario]
+name = "Aeroway UI smoke"
+fail_fast = true
+global_timeout_ms = 90000
+
+[[step]]
+name = "wait for home"
+action = "wait"
+selector = ".nav-btn"
+timeout_ms = 10000
+
+[[step]]
+name = "home status"
+action = "assert-visible"
+target = ".launch-pill"
+
+[[step]]
+name = "home screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-home.png"
+
+[[step]]
+name = "open strategies"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[1].click()"
+
+[[step]]
+name = "strategies heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Стратегии"
+
+[[step]]
+name = "strategies new button"
+action = "assert-visible"
+target = "button.btn"
+
+[[step]]
+name = "strategies screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-strategies.png"
+
+[[step]]
+name = "open test"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[2].click()"
+
+[[step]]
+name = "test heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Тест стратегий"
+
+[[step]]
+name = "test screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-test.png"
+
+[[step]]
+name = "open lists"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[3].click()"
+
+[[step]]
+name = "lists heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Списки"
+
+[[step]]
+name = "lists screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-lists.png"
+
+[[step]]
+name = "open service"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[4].click()"
+
+[[step]]
+name = "service heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Сервис"
+
+[[step]]
+name = "service screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-service.png"
+
+[[step]]
+name = "open diagnostics"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[5].click()"
+
+[[step]]
+name = "diagnostics heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Диагностика"
+
+[[step]]
+name = "diagnostics button"
+action = "assert-visible"
+target = "button.btn.secondary"
+
+[[step]]
+name = "diagnostics screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-diagnostics.png"
+
+[[step]]
+name = "open settings"
+action = "eval"
+script = "document.querySelectorAll('button.nav-btn')[6].click()"
+
+[[step]]
+name = "settings heading"
+action = "assert-text"
+target = ".page-title"
+expected = "Настройки"
+
+[[step]]
+name = "settings screenshot"
+action = "screenshot"
+path = "artifacts/ui-smoke/pilot-settings.png"

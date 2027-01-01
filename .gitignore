@@ -1,22 +1,44 @@
-# Build artifacts
-[Dd]ebug/
-[Rr]elease/
-*.user
-*.suo
-*.cache
-*.log
+# Rust
+/target/
+**/*.rs.bk
 
-# IDE
-.vs/
-.idea/
+# Node / Tauri
+**/node_modules/
+apps/aeroway-tauri/dist/
+apps/aeroway-tauri/src-tauri/gen/
+apps/aeroway-tauri/src-tauri/target/
 
-# Build output (inside project folder)
+# Playwright
+**/test-results/
+**/playwright-report/
+**/blob-report/
+**/playwright/.cache/
+
+# Build output
 dist/
 build/
 bin/
 !packaging/zapret/bin/
 !packaging/zapret/bin/**
 obj/
+
+# Local archives and installers
+*.zip
+*.exe
+*.msi
+!packaging/**/*.exe
+
+# Logs and caches
+*.log
+*.cache
+agent-tools-strategies/
+artifacts/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
 
 tools/innosetup/
 Thumbs.db

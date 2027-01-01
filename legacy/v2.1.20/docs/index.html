@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-ru="Aeroway — руководство" data-en="Aeroway — guide">Aeroway — руководство</title>
+  <meta name="description" content="Руководство пользователя Aeroway — обход блокировок Discord, YouTube и других сервисов на Windows.">
+  <meta name="theme-color" content="#050b1b">
+  <meta name="google" content="notranslate">
+  <link rel="icon" href="https://raw.githubusercontent.com/RaccoonLaptop/Aeroway/main/Assets/icon-readme.png">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    document.documentElement.classList.add("js");
+    try {
+      if (localStorage.getItem("aeroway-docs-lang") === "en") {
+        document.documentElement.classList.add("lang-en");
+        document.documentElement.lang = "en";
+        var title = document.querySelector("title");
+        if (title && title.dataset.en) title.textContent = title.dataset.en;
+      }
+    } catch (err) { /* private mode */ }
+    window.addEventListener("load", function () {
+      window.setTimeout(function () {
+        if (!document.documentElement.classList.contains("motion-ready")) {
+          document.documentElement.classList.add("motion-fallback");
+        }
+      }, 800);
+    });
+  </script>
+</head>
+<body>
+  <div id="top"></div>
+  <a class="skip" href="#content">
+    <span data-lang="ru">К содержанию</span>
+    <span data-lang="en">Skip to content</span>
+  </a>
+
+  <header class="topbar" data-assembly>
+    <div class="topbar-row bar-inner">
+      <a class="brand" href="#top" data-reveal>
+        <img src="https://raw.githubusercontent.com/RaccoonLaptop/Aeroway/main/Assets/icon-readme.png" alt="" width="36" height="36">
+        Aeroway
+      </a>
+      <div class="topbar-actions" data-reveal>
+        <div class="lang-switch" role="group" data-label-ru="Язык" data-label-en="Language" aria-label="Язык">
+          <button type="button" data-set-lang="ru" aria-pressed="true">RU</button>
+          <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="btn btn-gold" href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">
+          <span data-lang="ru">Скачать</span>
+          <span data-lang="en">Download</span>
+        </a>
+      </div>
+    </div>
+    <nav class="nav-scroll bar-inner" data-label-ru="Разделы руководства" data-label-en="Guide sections" aria-label="Разделы руководства">
+      <a data-nav data-reveal href="#start"><span data-lang="ru">Старт</span><span data-lang="en">Start</span></a>
+      <a data-nav data-reveal href="#antivirus"><span data-lang="ru">Антивирус</span><span data-lang="en">Antivirus</span></a>
+      <a data-nav data-reveal href="#sections"><span data-lang="ru">Разделы</span><span data-lang="en">Sections</span></a>
+      <a data-nav data-reveal href="#tray"><span data-lang="ru">Трей</span><span data-lang="en">Tray</span></a>
+      <a data-nav data-reveal href="#defaults"><span data-lang="ru">По умолчанию</span><span data-lang="en">Defaults</span></a>
+      <a data-nav data-reveal href="#trouble"><span data-lang="ru">Сбои</span><span data-lang="en">Fixes</span></a>
+      <a data-nav data-reveal href="#files"><span data-lang="ru">Файлы</span><span data-lang="en">Files</span></a>
+    </nav>
+  </header>
+
+  <main class="guide" id="content">
+    <div class="wrap">
+      <header class="hero" data-assembly>
+        <div class="hero-grid">
+          <div data-stagger>
+            <p class="kicker" data-reveal>
+              <span data-lang="ru">Интерфейс для zapret</span>
+              <span data-lang="en">Interface for zapret</span>
+            </p>
+            <h1 data-reveal>Aeroway</h1>
+            <p class="lede" data-reveal>
+              <span data-lang="ru">Графический интерфейс для zapret / Flowseal на Windows. Раньше программа называлась Zapret UI.</span>
+              <span data-lang="en">Graphical interface for zapret / Flowseal on Windows. Previously called Zapret UI.</span>
+            </p>
+            <div class="cta">
+              <a class="btn btn-gold" data-reveal href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">
+                <span data-lang="ru">Скачать Aeroway-Setup.exe</span>
+                <span data-lang="en">Download Aeroway-Setup.exe</span>
+              </a>
+              <a class="btn btn-github" data-reveal href="https://github.com/RaccoonLaptop/Aeroway">GitHub</a>
+              <a class="btn btn-telegram" data-reveal href="https://t.me/AerowayUI">Telegram</a>
+              <a class="btn btn-ghost" data-reveal href="donate.html">
+                <span data-lang="ru">Донат</span>
+                <span data-lang="en">Donate</span>
+              </a>
+            </div>
+          </div>
+
+          <nav class="hero-index" data-stagger data-label-ru="Содержание" data-label-en="Contents" aria-label="Содержание">
+            <a data-nav data-reveal href="#start"><span class="idx">01</span><span data-lang="ru">Быстрый старт</span><span data-lang="en">Quick start</span></a>
+            <a data-nav data-reveal href="#antivirus"><span class="idx">02</span><span data-lang="ru">Антивирус и брандмауэр</span><span data-lang="en">Antivirus and firewall</span></a>
+            <a data-nav data-reveal href="#sections"><span class="idx">03</span><span data-lang="ru">Разделы программы</span><span data-lang="en">App sections</span></a>
+            <a data-nav data-reveal href="#tray"><span class="idx">04</span><span data-lang="ru">Системный трей</span><span data-lang="en">System tray</span></a>
+            <a data-nav data-reveal href="#defaults"><span class="idx">05</span><span data-lang="ru">После установки</span><span data-lang="en">After installation</span></a>
+            <a data-nav data-reveal href="#trouble"><span class="idx">06</span><span data-lang="ru">Если не работает</span><span data-lang="en">If it does not start</span></a>
+            <a data-nav data-reveal href="#files"><span class="idx">07</span><span data-lang="ru">Файлы и удаление</span><span data-lang="en">Files and removal</span></a>
+          </nav>
+        </div>
+
+        <div class="stats" data-stagger>
+          <article class="card stat" data-reveal>
+            <p class="stat-num"><span data-count="4" aria-hidden="true">4</span><span class="visually-hidden">4</span></p>
+            <p class="stat-label"><span data-lang="ru">шага в быстром старте</span><span data-lang="en">quick-start steps</span></p>
+          </article>
+          <article class="card stat" data-reveal>
+            <p class="stat-num"><span data-count="4" aria-hidden="true">4</span><span class="visually-hidden">4</span></p>
+            <p class="stat-label"><span data-lang="ru">раздела программы</span><span data-lang="en">app sections</span></p>
+          </article>
+          <article class="card stat" data-reveal>
+            <p class="stat-num"><span data-count="2" aria-hidden="true">2</span><span class="visually-hidden">2</span></p>
+            <p class="stat-label"><span data-lang="ru">файла в брандмауэре</span><span data-lang="en">firewall programs</span></p>
+          </article>
+        </div>
+      </header>
+
+      <section class="section" data-assembly id="start">
+        <div class="section-head" data-reveal>
+          <p class="kicker">01</p>
+          <h2><span data-lang="ru">Быстрый старт</span><span data-lang="en">Quick start</span></h2>
+        </div>
+        <ol class="steps" data-stagger>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">01</p>
+            <p>
+              <span data-lang="ru">Скачайте и установите <strong>Aeroway-Setup.exe</strong>.</span>
+              <span data-lang="en">Download and install <strong>Aeroway-Setup.exe</strong>.</span>
+            </p>
+          </li>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">02</p>
+            <p>
+              <span data-lang="ru">При первом запуске дождитесь загрузки компонентов Flowseal.</span>
+              <span data-lang="en">On first launch wait for Flowseal components to download.</span>
+            </p>
+          </li>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">03</p>
+            <p>
+              <span data-lang="ru">Добавьте папку программы в исключения антивируса и разрешите <code>Aeroway.exe</code> и <code>winws.exe</code> в брандмауэре — раздел <a href="#antivirus">«Антивирус и брандмауэр»</a>.</span>
+              <span data-lang="en">Add the app folder to antivirus exclusions and allow <code>Aeroway.exe</code> and <code>winws.exe</code> through the firewall — see <a href="#antivirus">Antivirus and firewall</a>.</span>
+            </p>
+          </li>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">04</p>
+            <p>
+              <span data-lang="ru">На вкладке <strong>Главная</strong> выберите стратегию и нажмите <strong>ЗАПУСТИТЬ</strong>.</span>
+              <span data-lang="en">On <strong>Home</strong> pick a strategy and press <strong>START</strong>.</span>
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="section" data-assembly id="antivirus">
+        <div class="section-head" data-reveal>
+          <p class="kicker">02</p>
+          <h2><span data-lang="ru">Антивирус и брандмауэр</span><span data-lang="en">Antivirus and firewall</span></h2>
+          <p class="lede">
+            <span data-lang="ru">Исключения в антивирус и правила брандмауэра добавляются вручную. Без них Windows Defender может удалить <code>WinDivert</code> и <code>winws.exe</code>, а брандмауэр — заблокировать запуск.</span>
+            <span data-lang="en">Antivirus exclusions and firewall rules are added manually. Without them, Windows Defender may remove <code>WinDivert</code> and <code>winws.exe</code>, and the firewall may block startup.</span>
+          </p>
+          <p class="lede">
+            <span data-lang="ru">После установки программа лежит в <code>%LOCALAPPDATA%\Aeroway</code> — обычно <code>C:\Users\&lt;имя&gt;\AppData\Local\Aeroway</code>. Внутри неё находится <code>zapret\bin\winws.exe</code>.</span>
+            <span data-lang="en">After installation the app is in <code>%LOCALAPPDATA%\Aeroway</code> — usually <code>C:\Users\&lt;name&gt;\AppData\Local\Aeroway</code>. <code>zapret\bin\winws.exe</code> is inside that folder.</span>
+          </p>
+        </div>
+        <div class="grid-2" data-stagger>
+          <article class="card" data-reveal>
+            <h3>Windows Defender</h3>
+            <ol>
+              <li>
+                <span data-lang="ru">Откройте <strong>Безопасность Windows</strong>.</span>
+                <span data-lang="en">Open <strong>Windows Security</strong>.</span>
+              </li>
+              <li>
+                <span data-lang="ru"><strong>Защита от вирусов и угроз</strong> → <strong>Управление настройками</strong>.</span>
+                <span data-lang="en"><strong>Virus &amp; threat protection</strong> → <strong>Manage settings</strong>.</span>
+              </li>
+              <li>
+                <span data-lang="ru"><strong>Исключения</strong> → <strong>Добавление или удаление исключений</strong> → <strong>Добавить исключение</strong> → <strong>Папка</strong>.</span>
+                <span data-lang="en"><strong>Exclusions</strong> → <strong>Add or remove exclusions</strong> → <strong>Add an exclusion</strong> → <strong>Folder</strong>.</span>
+              </li>
+              <li>
+                <span data-lang="ru">Укажите <code>%LOCALAPPDATA%\Aeroway</code>.</span>
+                <span data-lang="en">Select <code>%LOCALAPPDATA%\Aeroway</code>.</span>
+              </li>
+            </ol>
+            <p>
+              <span data-lang="ru">Если установлен другой антивирус, добавьте ту же папку в его исключения. Срабатывание с именем <code>WinDivert</code> или <code>Not-a-virus:RiskTool.Multi.WinDivert</code> относится к драйверу zapret: файл нужно восстановить из карантина и оставить папку в исключениях.</span>
+              <span data-lang="en">With another antivirus, add the same folder to its exclusions. A detection named <code>WinDivert</code> or <code>Not-a-virus:RiskTool.Multi.WinDivert</code> is the zapret driver: restore the file from quarantine and keep the folder excluded.</span>
+            </p>
+          </article>
+          <article class="card" data-reveal>
+            <h3><span data-lang="ru">Брандмауэр Windows</span><span data-lang="en">Windows Firewall</span></h3>
+            <ol>
+              <li>
+                <span data-lang="ru"><strong>Безопасность Windows</strong> → <strong>Брандмауэр и безопасность сети</strong> → <strong>Разрешить работу с приложением через брандмауэр</strong>.</span>
+                <span data-lang="en"><strong>Windows Security</strong> → <strong>Firewall &amp; network protection</strong> → <strong>Allow an app through firewall</strong>.</span>
+              </li>
+              <li>
+                <span data-lang="ru">Нажмите <strong>Изменить параметры</strong> (нужны права администратора).</span>
+                <span data-lang="en">Click <strong>Change settings</strong> (administrator rights required).</span>
+              </li>
+              <li>
+                <span data-lang="ru"><strong>Разрешить другое приложение</strong> → <strong>Обзор</strong> и добавьте оба файла:</span>
+                <span data-lang="en"><strong>Allow another app</strong> → <strong>Browse</strong> and add both files:</span>
+                <ul>
+                  <li><code>%LOCALAPPDATA%\Aeroway\Aeroway.exe</code></li>
+                  <li><code>%LOCALAPPDATA%\Aeroway\zapret\bin\winws.exe</code></li>
+                </ul>
+              </li>
+              <li>
+                <span data-lang="ru">Для каждого файла отметьте частную и публичную сеть.</span>
+                <span data-lang="en">For each file, allow private and public networks.</span>
+              </li>
+            </ol>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" data-assembly id="sections">
+        <div class="section-head" data-reveal>
+          <p class="kicker">03</p>
+          <h2><span data-lang="ru">Разделы программы</span><span data-lang="en">App sections</span></h2>
+        </div>
+        <ul class="plain-list grid-2" data-stagger>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Главная</span><span data-lang="en">Home</span></h3>
+            <p><span data-lang="ru">Запуск и остановка обхода, выбор стратегии, фон</span><span data-lang="en">Start/stop bypass, strategy picker, background</span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Стратегии</span><span data-lang="en">Strategies</span></h3>
+            <p><span data-lang="ru">Редактор .bat, списки, копирование конфигов</span><span data-lang="en">.bat editor, lists, copy configs</span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Сервис</span><span data-lang="en">Service</span></h3>
+            <p><span data-lang="ru">Game Filter, IPSet, скрытие WinDivert, язык, обновления</span><span data-lang="en">Game filter, IPSet, WinDivert hide, language, updates</span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Консоль</span><span data-lang="en">Console</span></h3>
+            <p><span data-lang="ru">Логи и диагностика</span><span data-lang="en">Logs and diagnostics</span></p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" data-assembly id="tray">
+        <div class="section-head" data-reveal>
+          <p class="kicker">04</p>
+          <h2><span data-lang="ru">Системный трей</span><span data-lang="en">System tray</span></h2>
+        </div>
+        <div class="grid-2" data-stagger>
+          <article class="card" data-reveal>
+            <p><span class="dot dot-ok" aria-hidden="true"></span><span data-lang="ru">Зелёная иконка — обход <strong>работает</strong>.</span><span data-lang="en">Green icon — bypass <strong>running</strong>.</span></p>
+          </article>
+          <article class="card" data-reveal>
+            <p><span class="dot dot-stop" aria-hidden="true"></span><span data-lang="ru">Синяя иконка — <strong>остановлено</strong>.</span><span data-lang="en">Blue icon — <strong>stopped</strong>.</span></p>
+          </article>
+          <article class="card span-all" data-reveal>
+            <p><span data-lang="ru"><strong>ПКМ</strong> по иконке: статус, запуск/остановка, открыть программу, выход.</span><span data-lang="en"><strong>Right-click</strong>: status, start/stop, open app, exit.</span></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" data-assembly id="defaults">
+        <div class="section-head" data-reveal>
+          <p class="kicker">05</p>
+          <h2><span data-lang="ru">После установки по умолчанию</span><span data-lang="en">Fresh install defaults</span></h2>
+        </div>
+        <ul class="plain-list grid-3" data-stagger>
+          <li class="card" data-reveal>
+            <h3>Game Filter</h3>
+            <p>
+              <span data-lang="ru"><strong>TCP + UDP</strong> (порты можно изменить, например исключить RTMP: <code>1024-1934,1936-65535</code>)</span>
+              <span data-lang="en"><strong>TCP + UDP</strong> (ports can be customized, e.g. exclude RTMP: <code>1024-1934,1936-65535</code>)</span>
+            </p>
+          </li>
+          <li class="card" data-reveal>
+            <h3>IPSet</h3>
+            <p><span data-lang="ru"><strong>загружен</strong></span><span data-lang="en"><strong>loaded</strong></span></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3><span data-lang="ru">Фон главной</span><span data-lang="en">Home background</span></h3>
+            <p><strong>Wavy</strong></p>
+          </li>
+          <li class="card" data-reveal>
+            <h3>WinDivert</h3>
+            <p>
+              <span data-lang="ru"><strong>скрытие выключено</strong>. Тумблер «Скрыть WinDivert от античита» в разделе «Сервис» подставляет пакет bol-van: служба <code>Monkey</code> и файл <code>Monkey64.sys</code>. Это помогает, только если античит ищет службу <code>WinDivert</code> или файл <code>WinDivert64.sys</code>. Имя устройства остаётся WinDivert, бан всё ещё возможен.</span>
+              <span data-lang="en"><strong>hide is off</strong>. The “Hide WinDivert from anticheat” switch in Service installs the bol-van package: service <code>Monkey</code> and file <code>Monkey64.sys</code>. It only helps when an anticheat looks for the <code>WinDivert</code> service or <code>WinDivert64.sys</code>. The device name stays WinDivert, so a ban is still possible.</span>
+            </p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" data-assembly id="trouble">
+        <div class="section-head" data-reveal>
+          <p class="kicker">06</p>
+          <h2><span data-lang="ru">Если не работает</span><span data-lang="en">If it does not start</span></h2>
+        </div>
+        <ol class="steps" data-stagger>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">01</p>
+            <p>
+              <span data-lang="ru"><strong>Антивирус забрал <code>WinDivert</code> или <code>winws.exe</code>.</strong> Восстановите файл из карантина и исключите папку <code>%LOCALAPPDATA%\Aeroway</code>. Срабатывание <code>Not-a-virus:RiskTool.Multi.WinDivert</code> относится к драйверу zapret.</span>
+              <span data-lang="en"><strong>Antivirus removed <code>WinDivert</code> or <code>winws.exe</code>.</strong> Restore the file from quarantine and exclude <code>%LOCALAPPDATA%\Aeroway</code>. A detection named <code>Not-a-virus:RiskTool.Multi.WinDivert</code> is the zapret driver.</span>
+            </p>
+          </li>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">02</p>
+            <p>
+              <span data-lang="ru"><strong>Брандмауэр молча блокирует запуск.</strong> Разрешите <code>Aeroway.exe</code> и <code>zapret\bin\winws.exe</code> для частной и публичной сети.</span>
+              <span data-lang="en"><strong>The firewall blocks startup quietly.</strong> Allow <code>Aeroway.exe</code> and <code>zapret\bin\winws.exe</code> on private and public networks.</span>
+            </p>
+          </li>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">03</p>
+            <p>
+              <span data-lang="ru"><strong>Сайты всё ещё не открываются.</strong> Смените стратегию или обновите Flowseal в разделе «Сервис».</span>
+              <span data-lang="en"><strong>Sites still do not open.</strong> Change the strategy or update Flowseal in Service.</span>
+            </p>
+          </li>
+          <li class="card step" data-reveal>
+            <p class="step-no" aria-hidden="true">04</p>
+            <p>
+              <span data-lang="ru"><strong>Окно не открывается.</strong> Поставьте последнюю версию со <a href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">страницы релизов</a>.</span>
+              <span data-lang="en"><strong>The window does not open.</strong> Install the latest build from the <a href="https://github.com/RaccoonLaptop/Aeroway/releases/latest">releases page</a>.</span>
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="section" data-assembly id="files">
+        <div class="section-head" data-reveal>
+          <p class="kicker">07</p>
+          <h2><span data-lang="ru">Файлы и удаление</span><span data-lang="en">Files and removal</span></h2>
+        </div>
+        <article class="card" data-reveal>
+          <p>
+            <span data-lang="ru">После установки программа лежит в <code>%LOCALAPPDATA%\Aeroway</code>. Обычно это <code>C:\Users\&lt;имя&gt;\AppData\Local\Aeroway</code>. Движок — в <code>zapret\bin\winws.exe</code>.</span>
+            <span data-lang="en">After installation the app is in <code>%LOCALAPPDATA%\Aeroway</code>, usually <code>C:\Users\&lt;name&gt;\AppData\Local\Aeroway</code>. The engine is <code>zapret\bin\winws.exe</code>.</span>
+          </p>
+          <p>
+            <span data-lang="ru">Удаление — через «Приложения и возможности», имя <strong>Aeroway</strong>. Ярлык и иконка тоже от Aeroway.</span>
+            <span data-lang="en">Remove it from Apps &amp; features under the name <strong>Aeroway</strong>. The shortcut and icon use that name too.</span>
+          </p>
+          <p>
+            <span data-lang="ru">Если при удалении папки Windows пишет, что занят <code>WinDivert64.sys</code> или <code>Monkey64.sys</code>, драйвер ещё загружен. Остановите обход, затем в PowerShell от администратора. Вторая пара команд нужна, только если включали скрытие WinDivert:</span>
+            <span data-lang="en">If Windows says <code>WinDivert64.sys</code> or <code>Monkey64.sys</code> is in use, the driver is still loaded. Stop the bypass, then in an administrator PowerShell window. The second pair is only needed if WinDivert hide was turned on:</span>
+          </p>
+          <pre><code>sc.exe stop WinDivert
+sc.exe delete WinDivert
+sc.exe stop Monkey
+sc.exe delete Monkey</code></pre>
+          <p>
+            <span data-lang="ru">В PowerShell нужна именно команда <code>sc.exe</code>. После этого файл отпускает папку.</span>
+            <span data-lang="en">In PowerShell the command must be <code>sc.exe</code>. After that the file no longer locks the folder.</span>
+          </p>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer wrap">
+    <p>Aeroway by Niko · <a href="https://github.com/RaccoonLaptop/Aeroway">GitHub</a> · <a href="https://t.me/AerowayUI">Telegram</a> · <a href="donate.html"><span data-lang="ru">Донат</span><span data-lang="en">Donate</span></a> · <a href="https://github.com/bol-van/zapret">zapret</a> · <a href="https://github.com/Flowseal/zapret-discord-youtube">Flowseal</a></p>
+    <!-- Version from Aeroway.csproj -->
+    <p><span class="visually-hidden" data-lang="ru">Версия </span><span class="visually-hidden" data-lang="en">Version </span>v2.1.18</p>
+  </footer>
+
+  <script src="wavy.js"></script>
+  <script src="motion.js"></script>
+</body>
+</html>

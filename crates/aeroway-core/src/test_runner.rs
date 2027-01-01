@@ -11,7 +11,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
+use tokio::sync::Notify;
 use tokio::time::timeout;
+
+/// Таймаут установки TCP/TLS соединения в стандартном тесте.
+pub const TEST_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Общий таймаут HTTP HEAD в стандартном тесте.
+pub const TEST_REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
+/// Таймаут TCP ping.
+pub const TEST_PING_TIMEOUT: Duration = Duration::from_secs(2);
+/// Соединения не переиспользуются между стратегиями.
+pub const TEST_POOL_MAX_IDLE_PER_HOST: usize = 0;
 
 /// Режим теста стратегий.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,54 +380,69 @@ pub fn standard_http_ok(result: StandardHttpResult) -> bool {
     matches!(result, StandardHttpResult::Status(_))
 }
 
-/// Проверяет HTTPS/TLS цель и измеряет время ответа.
-pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
-    let started = Instant::now();
-    let client = reqwest::Client::builder()
-        .timeout(timeout_dur)
+/// Три общих HTTP-клиента на один прогон стандартного теста.
+#[derive(Clone)]
+pub struct TestHttpClients {
+    pub standard: reqwest::Client,
+    pub tls12: reqwest::Client,
+    pub tls13: reqwest::Client,
+}
+
+impl TestHttpClients {
+    /// Создаёт клиенты без прокси, без пула idle-соединений и с короткими таймаутами.
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            standard: build_test_client(None)?,
+            tls12: build_test_client(Some(reqwest::tls::Version::TLS_1_2))?,
+            tls13: build_test_client(Some(reqwest::tls::Version::TLS_1_3))?,
+        })
+    }
+}
+
+fn build_test_client(version: Option<reqwest::tls::Version>) -> Result<reqwest::Client> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(TEST_REQUEST_TIMEOUT)
+        .connect_timeout(TEST_CONNECT_TIMEOUT)
         .danger_accept_invalid_certs(false)
         .redirect(reqwest::redirect::Policy::limited(5))
         .no_proxy()
-        .user_agent("AerowayStrategyTest/3.0")
-        .build();
+        .pool_max_idle_per_host(TEST_POOL_MAX_IDLE_PER_HOST)
+        .user_agent("AerowayStrategyTest/3.0");
+    if let Some(version) = version {
+        builder = builder.min_tls_version(version).max_tls_version(version);
+    }
+    builder
+        .build()
+        .map_err(|err| AerowayError::msg(format!("не удалось создать HTTP-клиент теста: {err}")))
+}
+
+/// Проверяет HTTPS цель через HEAD и измеряет время ответа.
+pub async fn check_https(client: &reqwest::Client, url: &str) -> TargetCheck {
+    let started = Instant::now();
     let key = url.to_string();
-    match client {
-        Ok(client) => match client.get(url).send().await {
-            Ok(resp) => {
-                let ms = started.elapsed().as_millis() as u64;
-                let status = resp.status();
-                let ok = standard_http_ok(StandardHttpResult::Status(status.as_u16()));
-                TargetCheck {
-                    key,
-                    group: String::new(),
-                    ok,
-                    latency_ms: Some(ms),
-                    ping_ms: None,
-                    detail: format!("HTTP {}", status.as_u16()),
-                    http: Some(if ok { "OK".into() } else { "Сбой".into() }),
-                    tls12: None,
-                    tls13: None,
-                    dpi: None,
-                }
-            }
-            Err(err) => TargetCheck {
+    match client.head(url).send().await {
+        Ok(resp) => {
+            let ms = started.elapsed().as_millis() as u64;
+            let status = resp.status();
+            let ok = standard_http_ok(StandardHttpResult::Status(status.as_u16()));
+            TargetCheck {
                 key,
                 group: String::new(),
-                ok: false,
-                latency_ms: Some(started.elapsed().as_millis() as u64),
+                ok,
+                latency_ms: Some(ms),
                 ping_ms: None,
-                detail: sanitize_error(&err.to_string()),
-                http: Some("Сбой".into()),
+                detail: format!("HTTP {}", status.as_u16()),
+                http: Some(if ok { "OK".into() } else { "Сбой".into() }),
                 tls12: None,
                 tls13: None,
                 dpi: None,
-            },
-        },
+            }
+        }
         Err(err) => TargetCheck {
             key,
             group: String::new(),
             ok: false,
-            latency_ms: None,
+            latency_ms: Some(started.elapsed().as_millis() as u64),
             ping_ms: None,
             detail: sanitize_error(&err.to_string()),
             http: Some("Сбой".into()),
@@ -428,46 +453,30 @@ pub async fn check_https(url: &str, timeout_dur: Duration) -> TargetCheck {
     }
 }
 
-async fn check_tls(url: &str, version: reqwest::tls::Version, timeout_dur: Duration) -> String {
-    let client = reqwest::Client::builder()
-        .timeout(timeout_dur)
-        .min_tls_version(version)
-        .max_tls_version(version)
-        .no_proxy()
-        .user_agent("AerowayStrategyTest/3.0")
-        .build();
-    match client {
-        Ok(client) => match client.get(url).send().await {
-            Ok(_) => "OK".into(),
-            Err(_) => "Сбой".into(),
-        },
-        Err(_) => "UNSUP".into(),
+async fn check_tls(client: &reqwest::Client, url: &str) -> String {
+    match client.head(url).send().await {
+        Ok(_) => "OK".into(),
+        Err(_) => "Сбой".into(),
     }
 }
 
-/// TCP ping до хоста:443 или указанного адреса.
-pub async fn tcp_ping(host: &str, timeout_dur: Duration) -> Option<u64> {
+async fn connect_ms(addr: String, timeout_dur: Duration) -> Option<u64> {
     let started = Instant::now();
-    let addr = if host.contains(':') {
-        host.to_string()
-    } else {
-        format!("{host}:443")
-    };
     match timeout(timeout_dur, TcpStream::connect(&addr)).await {
         Ok(Ok(_)) => Some(started.elapsed().as_millis() as u64),
-        _ => {
-            if !host.contains(':') {
-                let addr = format!("{host}:80");
-                let started = Instant::now();
-                match timeout(timeout_dur, TcpStream::connect(&addr)).await {
-                    Ok(Ok(_)) => Some(started.elapsed().as_millis() as u64),
-                    _ => None,
-                }
-            } else {
-                None
-            }
-        }
+        _ => None,
     }
+}
+
+/// TCP ping до хоста:443 и при необходимости :80 параллельно.
+pub async fn tcp_ping(host: &str, timeout_dur: Duration) -> Option<u64> {
+    if host.contains(':') {
+        return connect_ms(host.to_string(), timeout_dur).await;
+    }
+    let ping_443 = connect_ms(format!("{host}:443"), timeout_dur);
+    let ping_80 = connect_ms(format!("{host}:80"), timeout_dur);
+    let (ms_443, ms_80) = tokio::join!(ping_443, ping_80);
+    ms_443.or(ms_80)
 }
 
 fn sanitize_error(text: &str) -> String {
@@ -503,6 +512,7 @@ pub fn friendly_net_error(text: &str) -> String {
 pub struct TestController {
     progress: Arc<Mutex<TestProgress>>,
     cancel: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
 }
 
 impl Default for TestController {
@@ -516,6 +526,7 @@ impl TestController {
         Self {
             progress: Arc::new(Mutex::new(TestProgress::default())),
             cancel: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
         }
     }
 
@@ -535,6 +546,7 @@ impl TestController {
 
     pub fn request_cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
+        self.cancel_notify.notify_waiters();
         let mut progress = self.progress.lock();
         progress.cancelled = true;
         progress.message = "Остановка теста...".into();
@@ -586,6 +598,11 @@ impl TestController {
 
         let previous_running = bypass.status().running;
         let _ = bypass.stop();
+        let clients = if kind == TestKind::Standard {
+            Some(TestHttpClients::new()?)
+        } else {
+            None
+        };
         let _ipset_guard = if kind == TestKind::Dpi {
             Some(crate::dpi::IpsetAnyGuard::arm(&paths.lists_dir))
         } else {
@@ -619,7 +636,7 @@ impl TestController {
                 slot.message = format!("Проверка {}", strategy.name);
             }
 
-            let start = bypass.start(&paths, strategy, &ctx, LaunchMode::Process);
+            let start = bypass.start_for_test(&paths, strategy, &ctx);
             if let Err(err) = start {
                 let failed = launch_failed_result(strategy, kind, targets.len(), &err.to_string());
                 results.push(failed.clone());
@@ -630,10 +647,14 @@ impl TestController {
                 let sorted = progress.results.clone();
                 mode_slot(&mut progress, kind).results = sorted;
                 mode_slot(&mut progress, kind).message = err.to_string();
+                let _ = bypass.stop_process_only();
                 continue;
             }
 
-            tokio::time::sleep(Duration::from_millis(700)).await;
+            if self.cancel.load(Ordering::SeqCst) {
+                let _ = bypass.stop();
+                break;
+            }
             if cfg!(windows) && !bypass.status().running {
                 let detail = "winws2.exe завершился сразу после запуска: процесс не остался в работе";
                 let failed = launch_failed_result(strategy, kind, targets.len(), detail);
@@ -645,11 +666,22 @@ impl TestController {
                 let sorted = progress.results.clone();
                 mode_slot(&mut progress, kind).results = sorted;
                 mode_slot(&mut progress, kind).message = detail.into();
-                let _ = bypass.stop();
+                let _ = bypass.stop_process_only();
                 continue;
             }
-            let checks = probe_targets(&targets, &self.cancel, kind, dpi_payload.as_deref()).await;
-            let _ = bypass.stop();
+            let checks = probe_targets(
+                &targets,
+                self.cancel.clone(),
+                self.cancel_notify.clone(),
+                kind,
+                dpi_payload.as_deref(),
+                clients.clone(),
+            )
+            .await;
+            let _ = bypass.stop_process_only();
+            if self.cancel.load(Ordering::SeqCst) {
+                break;
+            }
 
             let ok_count = checks.iter().filter(|c| c.ok).count();
             let fail_count = checks.len().saturating_sub(ok_count);
@@ -692,14 +724,14 @@ impl TestController {
         }
         drop(_ipset_guard);
 
+        let cancelled = self.cancel.load(Ordering::SeqCst);
         let _ = bypass.stop();
-        if previous_running {
+        if previous_running && !cancelled {
             if let Some((strategy, mode)) = restore {
                 let _ = bypass.start(&paths, &strategy, &ctx, mode);
             }
         }
 
-        let cancelled = self.cancel.load(Ordering::SeqCst);
         sort_results(&mut results);
         {
             let mut progress = self.progress.lock();
@@ -731,11 +763,50 @@ impl TestController {
 
 const DPI_PARALLEL: usize = 10;
 
+async fn wait_or_cancel<T>(
+    cancel: &AtomicBool,
+    notify: &Notify,
+    fut: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    tokio::select! {
+        _ = notify.notified() => None,
+        _ = async {
+            loop {
+                if cancel.load(Ordering::SeqCst) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        } => None,
+        value = fut => Some(value),
+    }
+}
+
+fn cancelled_check(target: &TestTarget) -> TargetCheck {
+    TargetCheck {
+        key: target.key.clone(),
+        group: target.group.clone(),
+        ok: false,
+        latency_ms: None,
+        ping_ms: None,
+        detail: "тест остановлен".into(),
+        http: Some("Сбой".into()),
+        tls12: Some("Сбой".into()),
+        tls13: Some("Сбой".into()),
+        dpi: None,
+    }
+}
+
 async fn probe_targets(
     targets: &[TestTarget],
-    cancel: &AtomicBool,
+    cancel: Arc<AtomicBool>,
+    notify: Arc<Notify>,
     kind: TestKind,
     dpi_payload: Option<&Path>,
+    clients: Option<TestHttpClients>,
 ) -> Vec<TargetCheck> {
     let dpi_limit = std::sync::Arc::new(tokio::sync::Semaphore::new(DPI_PARALLEL));
     let mut handles = Vec::new();
@@ -746,81 +817,102 @@ async fn probe_targets(
         let target = target.clone();
         let payload = dpi_payload.map(|path| path.to_path_buf());
         let dpi_limit = dpi_limit.clone();
+        let cancel = cancel.clone();
+        let notify = notify.clone();
+        let clients = clients.clone();
         handles.push(tokio::spawn(async move {
-            let timeout_dur = Duration::from_secs(6);
-            if let Some(url) = &target.url {
-                if kind == TestKind::Dpi {
-                    let _permit = dpi_limit.acquire_owned().await.ok();
-                    let host = target
-                        .ping_host
-                        .clone()
-                        .unwrap_or_else(|| url.trim_start_matches("https://").to_string());
-                    let started = Instant::now();
-                    let (http, tls12, tls13, ok, blocked) = if let Some(path) = payload {
-                        tokio::task::spawn_blocking(move || crate::dpi::probe_dpi_target(&host, &path))
-                            .await
-                            .unwrap_or_else(|_| ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false))
-                    } else {
-                        ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false)
+            let probe = async {
+                if let Some(url) = &target.url {
+                    if kind == TestKind::Dpi {
+                        let _permit = dpi_limit.acquire_owned().await.ok();
+                        let host = target
+                            .ping_host
+                            .clone()
+                            .unwrap_or_else(|| url.trim_start_matches("https://").to_string());
+                        let started = Instant::now();
+                        let (http, tls12, tls13, ok, blocked) = if let Some(path) = payload {
+                            tokio::task::spawn_blocking(move || crate::dpi::probe_dpi_target(&host, &path))
+                                .await
+                                .unwrap_or_else(|_| ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false))
+                        } else {
+                            ("Сбой".into(), "Сбой".into(), "Сбой".into(), false, false)
+                        };
+                        let detail = if blocked {
+                            "DPI 16–20".into()
+                        } else if ok {
+                            "OK".into()
+                        } else {
+                            "Сбой".into()
+                        };
+                        return TargetCheck {
+                            key: target.key.clone(),
+                            group: target.group.clone(),
+                            ok,
+                            latency_ms: Some(started.elapsed().as_millis() as u64),
+                            ping_ms: None,
+                            detail,
+                            http: Some(http),
+                            tls12: Some(tls12),
+                            tls13: Some(tls13),
+                            dpi: None,
+                        };
+                    }
+                    let Some(clients) = clients.as_ref() else {
+                        return cancelled_check(&target);
                     };
-                    let detail = if blocked {
-                        "DPI 16–20".into()
-                    } else if ok {
-                        "OK".into()
-                    } else {
-                        "Сбой".into()
-                    };
-                    return TargetCheck {
+                    let ping_host = target.ping_host.clone();
+                    let (mut check, tls12, tls13, ping_ms) = tokio::join!(
+                        check_https(&clients.standard, url),
+                        check_tls(&clients.tls12, url),
+                        check_tls(&clients.tls13, url),
+                        async {
+                            if let Some(host) = ping_host {
+                                tcp_ping(&host, TEST_PING_TIMEOUT).await
+                            } else {
+                                None
+                            }
+                        }
+                    );
+                    check.key = target.key.clone();
+                    check.group = target.group.clone();
+                    check.tls12 = Some(tls12);
+                    check.tls13 = Some(tls13);
+                    check.ping_ms = ping_ms;
+                    check
+                } else if let Some(host) = &target.ping_host {
+                    let ping_ms = tcp_ping(host, TEST_PING_TIMEOUT).await;
+                    TargetCheck {
                         key: target.key.clone(),
                         group: target.group.clone(),
-                        ok,
-                        latency_ms: Some(started.elapsed().as_millis() as u64),
-                        ping_ms: None,
-                        detail,
-                        http: Some(http),
-                        tls12: Some(tls12),
-                        tls13: Some(tls13),
+                        ok: ping_ms.is_some(),
+                        latency_ms: ping_ms,
+                        ping_ms,
+                        detail: ping_ms
+                            .map(|ms| format!("{ms} мс"))
+                            .unwrap_or_else(|| "нет ответа".into()),
+                        http: Some("UNSUP".into()),
+                        tls12: Some("UNSUP".into()),
+                        tls13: Some("UNSUP".into()),
                         dpi: None,
-                    };
+                    }
+                } else {
+                    TargetCheck {
+                        key: target.key.clone(),
+                        group: target.group.clone(),
+                        ok: false,
+                        latency_ms: None,
+                        ping_ms: None,
+                        detail: "пустая цель".into(),
+                        http: None,
+                        tls12: None,
+                        tls13: None,
+                        dpi: None,
+                    }
                 }
-                let mut check = check_https(url, timeout_dur).await;
-                check.key = target.key.clone();
-                check.group = target.group.clone();
-                check.tls12 = Some(check_tls(url, reqwest::tls::Version::TLS_1_2, timeout_dur).await);
-                check.tls13 = Some(check_tls(url, reqwest::tls::Version::TLS_1_3, timeout_dur).await);
-                if let Some(host) = &target.ping_host {
-                    check.ping_ms = tcp_ping(host, Duration::from_secs(3)).await;
-                }
-                check
-            } else if let Some(host) = &target.ping_host {
-                let ping_ms = tcp_ping(host, Duration::from_secs(3)).await;
-                TargetCheck {
-                    key: target.key.clone(),
-                    group: target.group.clone(),
-                    ok: ping_ms.is_some(),
-                    latency_ms: ping_ms,
-                    ping_ms,
-                    detail: ping_ms
-                        .map(|ms| format!("{ms} мс"))
-                        .unwrap_or_else(|| "нет ответа".into()),
-                    http: Some("UNSUP".into()),
-                    tls12: Some("UNSUP".into()),
-                    tls13: Some("UNSUP".into()),
-                    dpi: None,
-                }
-            } else {
-                TargetCheck {
-                    key: target.key.clone(),
-                    group: target.group.clone(),
-                    ok: false,
-                    latency_ms: None,
-                    ping_ms: None,
-                    detail: "пустая цель".into(),
-                    http: None,
-                    tls12: None,
-                    tls13: None,
-                    dpi: None,
-                }
+            };
+            match wait_or_cancel(cancel.as_ref(), notify.as_ref(), probe).await {
+                Some(check) => check,
+                None => cancelled_check(&target),
             }
         }));
     }
@@ -828,7 +920,6 @@ async fn probe_targets(
     for handle in handles {
         if cancel.load(Ordering::SeqCst) {
             handle.abort();
-            continue;
         }
         if let Ok(check) = handle.await {
             checks.push(check);
@@ -839,7 +930,15 @@ async fn probe_targets(
 
 #[cfg(test)]
 mod net_error_tests {
-    use super::{friendly_net_error, standard_http_ok, StandardHttpResult};
+    use super::{
+        check_https, friendly_net_error, standard_http_ok, tcp_ping, StandardHttpResult,
+        TestHttpClients, TEST_CONNECT_TIMEOUT, TEST_PING_TIMEOUT, TEST_POOL_MAX_IDLE_PER_HOST,
+        TEST_REQUEST_TIMEOUT,
+    };
+    use crate::bypass::BypassController;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
 
     #[test]
     fn raw_reqwest_errors_become_short_russian_labels() {
@@ -866,5 +965,81 @@ mod net_error_tests {
             "Сбой"
         );
         assert_eq!(friendly_net_error("tls handshake eof"), "Сбой");
+    }
+
+    #[test]
+    fn shared_clients_disable_idle_pool_and_use_short_timeouts() {
+        assert_eq!(TEST_POOL_MAX_IDLE_PER_HOST, 0);
+        assert_eq!(TEST_CONNECT_TIMEOUT, Duration::from_secs(3));
+        assert_eq!(TEST_REQUEST_TIMEOUT, Duration::from_secs(4));
+        assert_eq!(TEST_PING_TIMEOUT, Duration::from_secs(2));
+        let clients = TestHttpClients::new().expect("shared clients");
+        let _ = (&clients.standard, &clients.tls12, &clients.tls13);
+    }
+
+    #[tokio::test]
+    async fn head_404_and_405_count_as_standard_success() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = vec![0_u8; 1024];
+                    let _ = socket.read(&mut buf).await;
+                    let request = String::from_utf8_lossy(&buf);
+                    let status = if request.starts_with("HEAD /missing") {
+                        "404 Not Found"
+                    } else {
+                        "405 Method Not Allowed"
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+        let clients = TestHttpClients::new().unwrap();
+        let missing = check_https(&clients.standard, &format!("http://{addr}/missing")).await;
+        let denied = check_https(&clients.standard, &format!("http://{addr}/head")).await;
+        assert!(missing.ok, "{}", missing.detail);
+        assert_eq!(missing.detail, "HTTP 404");
+        assert!(denied.ok, "{}", denied.detail);
+        assert_eq!(denied.detail, "HTTP 405");
+    }
+
+    #[tokio::test]
+    async fn tcp_ping_timeout_is_short() {
+        let started = std::time::Instant::now();
+        let ping = tcp_ping("203.0.113.1", TEST_PING_TIMEOUT).await;
+        assert!(ping.is_none());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn stop_process_only_and_full_stop_are_available() {
+        let bypass = BypassController::new();
+        bypass.stop_process_only().unwrap();
+        bypass.stop().unwrap();
+        let source = include_str!("bypass.rs");
+        assert!(source.contains("pub fn stop_process_only"));
+        assert!(source.contains("pub fn start_for_test"));
+        assert!(source.contains("windivert::stop_driver_services()"));
+        let runner = include_str!("test_runner.rs");
+        assert!(runner.contains("start_for_test"));
+        assert!(runner.contains("stop_process_only"));
+        assert!(runner.contains("client.head(url)"));
+        assert!(runner.contains("pool_max_idle_per_host"));
+    }
+
+    #[test]
+    fn cancel_flag_wakes_waiters() {
+        let controller = super::TestController::new();
+        controller.request_cancel();
+        assert!(controller.cancel.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(controller.progress().cancelled);
     }
 }

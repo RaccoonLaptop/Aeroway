@@ -1099,6 +1099,19 @@ fn preview_install_keeps_lists_and_settings_out_of_global_aeroway() {
 }
 
 #[test]
+fn test_runner_keeps_fast_switch_and_full_stop_cleanup() {
+    let runner = std::fs::read_to_string(repo_root().join("crates/aeroway-core/src/test_runner.rs")).unwrap();
+    let bypass = std::fs::read_to_string(repo_root().join("crates/aeroway-core/src/bypass.rs")).unwrap();
+    assert!(runner.contains("start_for_test"));
+    assert!(runner.contains("stop_process_only"));
+    assert!(runner.contains("TestHttpClients::new"));
+    assert!(runner.contains("tokio::join!"));
+    assert!(!runner.contains("Duration::from_millis(700)"));
+    assert!(bypass.contains("fn stop_inner(&self, unload_windivert: bool)"));
+    assert!(bypass.contains("if unload_windivert"));
+}
+
+#[test]
 fn preview_runtime_matches_production_cleanup() {
     let source = std::fs::read_to_string(repo_root().join("crates/aeroway-core/src/bypass.rs")).unwrap();
     assert!(!source.contains("preview_started_service"));

@@ -29,6 +29,10 @@ pub struct WinwsLogLine {
 }
 
 const LOG_LIMIT: usize = 200;
+/// Пауза стабилизации обычного запуска winws2.
+const START_SETTLE: Duration = Duration::from_millis(400);
+/// Пауза стабилизации запуска winws2 внутри теста стратегий.
+pub const TEST_SETTLE: Duration = Duration::from_millis(350);
 
 /// Текущее состояние обхода.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,13 +125,35 @@ impl BypassController {
         mode: LaunchMode,
     ) -> Result<BypassStatus> {
         self.stop()?;
+        self.launch(paths, strategy, ctx, mode, START_SETTLE)
+    }
+
+    /// Запускает winws2 для теста: между стратегиями останавливает только процесс.
+    pub fn start_for_test(
+        &self,
+        paths: &AerowayPaths,
+        strategy: &Strategy,
+        ctx: &LaunchContext,
+    ) -> Result<BypassStatus> {
+        self.stop_process_only()?;
+        self.launch(paths, strategy, ctx, LaunchMode::Process, TEST_SETTLE)
+    }
+
+    fn launch(
+        &self,
+        paths: &AerowayPaths,
+        strategy: &Strategy,
+        ctx: &LaunchContext,
+        mode: LaunchMode,
+        settle: Duration,
+    ) -> Result<BypassStatus> {
         let exe = paths.winws2();
         if cfg!(windows) && !exe.exists() {
             return Err(AerowayError::MissingFile(exe.display().to_string()));
         }
         let args = expand_args(strategy, ctx);
         match mode {
-            LaunchMode::Process => self.start_process(paths, strategy, &exe, &args)?,
+            LaunchMode::Process => self.start_process(paths, strategy, &exe, &args, settle)?,
             LaunchMode::Service => self.start_service(paths, strategy, &exe, &args)?,
         }
         Ok(self.status())
@@ -139,6 +165,7 @@ impl BypassController {
         strategy: &Strategy,
         exe: &std::path::Path,
         args: &[String],
+        settle: Duration,
     ) -> Result<()> {
         let mut cmd = hidden_command(exe);
         cmd.args(args)
@@ -164,7 +191,7 @@ impl BypassController {
         if let Some(stderr) = child.stderr.take() {
             spawn_log_reader(stderr, self.logs.clone(), "stderr");
         }
-        thread::sleep(Duration::from_millis(400));
+        thread::sleep(settle);
         if matches!(child.try_wait(), Ok(Some(_))) {
             thread::sleep(Duration::from_millis(80));
         }
@@ -236,7 +263,17 @@ impl BypassController {
         Ok(())
     }
 
+    /// Останавливает winws2 и выгружает WinDivert, WinDivert14 и Monkey.
     pub fn stop(&self) -> Result<()> {
+        self.stop_inner(true)
+    }
+
+    /// Останавливает только процесс winws2, не выгружая драйвер WinDivert.
+    pub fn stop_process_only(&self) -> Result<()> {
+        self.stop_inner(false)
+    }
+
+    fn stop_inner(&self, unload_windivert: bool) -> Result<()> {
         let mut inner = self.inner.lock();
         if let Some(mut child) = inner.child.take() {
             let _ = child.kill();
@@ -245,7 +282,9 @@ impl BypassController {
         drop(inner);
         kill_winws2();
         let _ = hidden_command("sc").args(["stop", "zapret"]).status();
-        windivert::stop_driver_services();
+        if unload_windivert {
+            windivert::stop_driver_services();
+        }
         let mut inner = self.inner.lock();
         inner.strategy_id = None;
         inner.strategy_name = None;

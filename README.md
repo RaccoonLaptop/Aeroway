@@ -34,7 +34,7 @@ Aeroway 3.0.0 — интерфейс для движка `winws2`. Общее я
 | --- | --- |
 | ![Стратегии](docs/screenshots/strategies-1920x1080.png) | ![Сервис](docs/screenshots/service-1920x1080.png) |
 
-Руководство пользователя: [docs/index.html](docs/index.html). Правила интерфейса: [DESIGN.md](DESIGN.md).
+Руководство пользователя: [raccoonlaptop.github.io/Aeroway](https://raccoonlaptop.github.io/Aeroway/).
 
 ## Скачать
 
@@ -50,6 +50,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cd apps/aeroway-tauri && npm ci && npm run build
 cargo build -p aeroway-tauri --release
 ```
+
+Правила интерфейса и дизайн-система: [DESIGN.md](DESIGN.md).
 
 Пайплайн `.github/workflows/release-test.yml` сначала гоняет тесты, clippy, сборку UI и headless smoke со скриншотами, и только потом собирает Inno Setup: продакшн `Aeroway-Setup.exe` и тестовый `Aeroway-Preview-Setup.exe`. Продакшн ставится в `%LOCALAPPDATA%\Aeroway\Aeroway.exe` с тем же `AppId`, что и версия 2.1.20. Preview ставится в `%LOCALAPPDATA%\Aeroway-Preview` и не трогает глобальную установку Aeroway.
 
